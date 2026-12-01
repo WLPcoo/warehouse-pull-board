@@ -49,6 +49,21 @@ const DEFAULT_SETTINGS: BoardSettings = {
   },
 };
 
+export interface GlobalEventUpdateInput {
+  pullIds: string[];
+  jobName?: string;
+  jobNumber?: string;
+  clientName?: string;
+  loadOutAt?: string;
+  dockBay?: string;
+  priority?: PullSheet['priority'];
+  status?: PullSheet['status'] | '';
+  assignedTo?: string;
+  applyAssignedTo?: boolean;
+  notes?: string;
+  notesMode?: 'keep' | 'replace' | 'append';
+}
+
 const CREW_STORAGE_KEY = 'pullboard_crew_name';
 
 export function usePullBoard() {
@@ -290,6 +305,32 @@ export function usePullBoard() {
     }
   }, []);
 
+  const updateEventGlobal = useCallback(
+    async (input: GlobalEventUpdateInput) => {
+      const res = await fetch('/api/events-global', {
+        method: 'PATCH',
+        headers: authHeaders(),
+        body: JSON.stringify(input),
+      });
+      if (!res.ok) throw new Error('Failed to update event globally');
+      await Promise.all([fetchPulls(), fetchActivity()]);
+    },
+    [authHeaders, fetchPulls, fetchActivity]
+  );
+
+  const deleteEventGlobal = useCallback(
+    async (pullIds: string[]) => {
+      const res = await fetch('/api/events-global/delete', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ pullIds }),
+      });
+      if (!res.ok) throw new Error('Failed to delete event');
+      await Promise.all([fetchPulls(), fetchActivity()]);
+    },
+    [authHeaders, fetchPulls, fetchActivity]
+  );
+
   const parseKeepText = useCallback(async (text: string): Promise<ParsedKeepPreview> => {
     const res = await fetch('/api/pulls/parse-keep', {
       method: 'POST',
@@ -364,6 +405,8 @@ export function usePullBoard() {
     duplicatePull,
     autoSplitPull,
     deletePull,
+    updateEventGlobal,
+    deleteEventGlobal,
     clearActivity,
     parseKeepText,
     updateBoardSettings,

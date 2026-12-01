@@ -9,6 +9,7 @@ import {
   Copy,
   Edit3,
   ExternalLink,
+  Globe,
   Home,
   Plus,
   Search,
@@ -37,6 +38,11 @@ import { KeepImportModal } from '../components/KeepImportModal';
 import { SettingsModal } from '../components/SettingsModal';
 import { CrewSignInModal } from '../components/CrewSignInModal';
 import { ActivityLogModal } from '../components/ActivityLogModal';
+import {
+  GlobalEventModal,
+  getEventGroupKey,
+  groupPullsByEvent,
+} from '../components/GlobalEventModal';
 
 export function ManagePage() {
   const {
@@ -53,6 +59,8 @@ export function ManagePage() {
     duplicatePull,
     autoSplitPull,
     deletePull,
+    updateEventGlobal,
+    deleteEventGlobal,
     clearActivity,
     parseKeepText,
     updateBoardSettings,
@@ -96,6 +104,17 @@ export function ManagePage() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [switchUserOpen, setSwitchUserOpen] = useState(false);
+  const [globalEventsOpen, setGlobalEventsOpen] = useState(false);
+  const [globalEventKey, setGlobalEventKey] = useState<string | null>(null);
+
+  const groupedEvents = useMemo(() => groupPullsByEvent(pulls), [pulls]);
+  const eventDeptCountByKey = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const ev of groupedEvents) {
+      map.set(ev.key, ev.sheets.length);
+    }
+    return map;
+  }, [groupedEvents]);
 
   const filteredPulls = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -193,6 +212,22 @@ export function ManagePage() {
                 <span className="text-[10px] text-emerald-400/80 underline ml-0.5">Switch</span>
               </button>
             )}
+            <button
+              onClick={() => {
+                setGlobalEventKey(null);
+                setGlobalEventsOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-400/40 bg-indigo-500/15 hover:bg-indigo-500/25 px-3 py-2 text-xs sm:text-sm font-bold text-indigo-200"
+              title="Edit show details globally across all departments"
+            >
+              <Globe className="h-4 w-4 text-indigo-300" />
+              <span>Events</span>
+              {groupedEvents.filter((e) => !e.allLoaded).length > 0 && (
+                <span className="rounded-md bg-indigo-500/25 px-1.5 py-0.5 font-mono text-[10px] text-indigo-200">
+                  {groupedEvents.filter((e) => !e.allLoaded).length}
+                </span>
+              )}
+            </button>
             <button
               onClick={() => setActivityOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 px-3 py-2 text-xs sm:text-sm font-bold text-slate-200"
@@ -403,7 +438,20 @@ export function ManagePage() {
                       </div>
 
                       {/* Card Actions */}
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex flex-wrap items-center justify-end gap-1 shrink-0">
+                        {(eventDeptCountByKey.get(getEventGroupKey(pull)) || 1) > 1 && (
+                          <button
+                            onClick={() => {
+                              setGlobalEventKey(getEventGroupKey(pull));
+                              setGlobalEventsOpen(true);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 hover:bg-indigo-500/25 px-2 py-1 text-[11px] font-bold text-indigo-200"
+                            title="Edit this event globally across all departments"
+                          >
+                            <Globe className="h-3.5 w-3.5" />
+                            Edit All ({eventDeptCountByKey.get(getEventGroupKey(pull))})
+                          </button>
+                        )}
                         <button
                           onClick={async () => {
                             if (
@@ -626,6 +674,19 @@ export function ManagePage() {
           activity={activity}
           onClearActivity={clearActivity}
           onClose={() => setActivityOpen(false)}
+        />
+      )}
+
+      {globalEventsOpen && (
+        <GlobalEventModal
+          pulls={pulls}
+          initialEventKey={globalEventKey}
+          onUpdateGlobal={updateEventGlobal}
+          onDeleteGlobal={deleteEventGlobal}
+          onClose={() => {
+            setGlobalEventsOpen(false);
+            setGlobalEventKey(null);
+          }}
         />
       )}
 

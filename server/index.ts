@@ -352,6 +352,113 @@ app.delete('/api/pulls/all', (_req, res) => {
   res.json({ ok: true });
 });
 
+// Global Event Update: apply shared show details across multiple department pull sheets at once
+app.patch('/api/events-global', (req, res) => {
+  const body = req.body as {
+    pullIds?: string[];
+    jobName?: string;
+    jobNumber?: string;
+    clientName?: string;
+    loadOutAt?: string;
+    dockBay?: string;
+    priority?: 'normal' | 'high' | 'urgent';
+    status?: 'to_pull' | 'pulling' | 'prepped' | 'loaded' | '';
+    assignedTo?: string;
+    applyAssignedTo?: boolean;
+    notes?: string;
+    notesMode?: 'keep' | 'replace' | 'append';
+  };
+
+  if (!Array.isArray(body.pullIds) || body.pullIds.length === 0) {
+    res.status(400).json({ error: 'pullIds array is required.' });
+    return;
+  }
+
+  const actor = getActorFromReq(req) || 'Warehouse Crew';
+  const updatedPulls = [];
+
+  for (const id of body.pullIds) {
+    const existing = getPullSheet(id);
+    if (!existing) continue;
+
+    let nextNotes = existing.notes || '';
+    const mode = body.notesMode || 'keep';
+    const incomingNote = (body.notes || '').trim();
+    if (mode === 'replace') {
+      nextNotes = incomingNote;
+    } else if (mode === 'append' && incomingNote) {
+      nextNotes = existing.notes
+        ? existing.notes.includes(incomingNote)
+          ? existing.notes
+          : `${existing.notes} • ${incomingNote}`
+        : incomingNote;
+    }
+
+    const patch: UpdatePullSheetInput = {
+      ...(body.jobName !== undefined ? { jobName: body.jobName } : {}),
+      ...(body.jobNumber !== undefined ? { jobNumber: body.jobNumber } : {}),
+      ...(body.clientName !== undefined ? { clientName: body.clientName } : {}),
+      ...(body.loadOutAt ? { loadOutAt: body.loadOutAt } : {}),
+      ...(body.dockBay !== undefined ? { dockBay: body.dockBay } : {}),
+      ...(body.priority ? { priority: body.priority } : {}),
+      ...(body.status ? { status: body.status } : {}),
+      ...(body.applyAssignedTo ? { assignedTo: body.assignedTo || '' } : {}),
+      ...(mode !== 'keep' ? { notes: nextNotes } : {}),
+    };
+
+    const updated = updatePullSheet(id, patch);
+    if (updated) updatedPulls.push(updated);
+  }
+
+  if (updatedPulls.length > 0) {
+    recordActivity({
+      actor,
+      action: 'pull_updated',
+      pullSheetId: updatedPulls[0].id,
+      jobName: updatedPulls[0].jobName,
+      department: updatedPulls[0].department,
+      details: `Updated event globally across ${updatedPulls.length} department(s)`,
+    });
+    broadcastEvent('pulls_updated');
+  }
+
+  res.json({ ok: true, updatedCount: updatedPulls.length, pulls: updatedPulls });
+});
+
+app.post('/api/events-global/delete', (req, res) => {
+  const pullIds = Array.isArray(req.body?.pullIds) ? (req.body.pullIds as string[]) : [];
+  if (pullIds.length === 0) {
+    res.status(400).json({ error: 'pullIds array is required.' });
+    return;
+  }
+
+  const actor = getActorFromReq(req) || 'Warehouse Crew';
+  let firstDeleted = null;
+  let deletedCount = 0;
+
+  for (const id of pullIds) {
+    const existing = getPullSheet(id);
+    if (existing && deletePullSheet(id)) {
+      if (!firstDeleted) firstDeleted = existing;
+      deletedCount += 1;
+    }
+  }
+
+  if (deletedCount > 0 && firstDeleted) {
+    recordActivity({
+      actor,
+      action: 'pull_deleted',
+      pullSheetId: firstDeleted.id,
+      jobName: firstDeleted.jobName,
+      department: firstDeleted.department,
+      details: `Deleted entire event (${deletedCount} department sheet(s))`,
+    });
+    broadcastEvent('pulls_updated');
+  }
+
+  res.json({ ok: true, deletedCount });
+});
+
 app.delete('/api/pulls/:id', (req, res) => {
   const existing = getPullSheet(req.params.id);
   const deleted = deletePullSheet(req.params.id);
