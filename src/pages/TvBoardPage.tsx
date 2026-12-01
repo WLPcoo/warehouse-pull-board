@@ -399,7 +399,20 @@ export function TvBoardPage() {
       </header>
 
       {/* Main Pull Board Grid */}
-      <main className="flex-1 p-5 xl:p-6 flex flex-col">
+      <main className="relative flex-1 p-5 xl:p-6 flex flex-col overflow-hidden">
+        {/* Subtle Centered Company Watermark behind Pull Cards */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-0 flex items-center justify-center pt-16"
+        >
+          <img
+            src="/company-logo.png"
+            alt=""
+            className="w-[52vw] max-w-[780px] opacity-[0.15] select-none object-contain"
+          />
+        </div>
+
+        <div className="relative z-10 flex-1 flex flex-col">
         {pagePulls.length === 0 ? (
           <div className="flex-1 flex flex-col items-center justify-center rounded-3xl border border-dashed border-slate-800 bg-slate-900/30 p-12 text-center">
             <div
@@ -445,10 +458,11 @@ export function TvBoardPage() {
             ))}
           </div>
         )}
+        </div>
       </main>
 
-      {/* Footer Status & Pagination Bar */}
-      <footer className="border-t border-slate-800/80 bg-slate-950/90 px-6 py-2.5 flex items-center justify-between text-xs text-slate-400">
+      {/* Footer Status, Pagination & Full-Color Corner Logo Bug */}
+      <footer className="relative z-20 border-t border-slate-800/80 bg-slate-950/90 px-6 py-2.5 flex items-center justify-between text-xs text-slate-400">
         <div className="flex items-center gap-4">
           <span className="font-semibold text-slate-300">
             Showing {pagePulls.length} of {visiblePulls.length} active pull
@@ -461,7 +475,7 @@ export function TvBoardPage() {
           )}
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-4">
           {totalPages > 1 && (
             <div className="flex items-center gap-2">
               <button
@@ -483,9 +497,14 @@ export function TvBoardPage() {
               </button>
             </div>
           )}
-          <span className="hidden sm:inline text-slate-500">
-            Move mouse for TV controls • Real-time sync enabled
+          <span className="hidden md:inline text-slate-500">
+            Move mouse for TV controls • Real-time sync
           </span>
+          <img
+            src="/company-logo.png"
+            alt="Company Logo"
+            className="h-10 xl:h-12 w-auto object-contain select-none drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)]"
+          />
         </div>
       </footer>
     </div>

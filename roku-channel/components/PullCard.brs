@@ -93,13 +93,13 @@ sub renderCard()
 
     if d.urgency = "overdue"
         m.cardBorder.color = "0xF43F5EFF"
-        m.cardBg.color = "0x1A0B14FF"
+        m.cardBg.color = "0x1A0B14DC"
     else if d.urgency = "soon"
         m.cardBorder.color = "0xF59E0BFF"
-        m.cardBg.color = "0x0F172AFF"
+        m.cardBg.color = "0x0F172AD4"
     else
         m.cardBorder.color = "0x334155FF"
-        m.cardBg.color = "0x0F172AFF"
+        m.cardBg.color = "0x0F172AD4"
     end if
 
     ' Status pill & Meta row

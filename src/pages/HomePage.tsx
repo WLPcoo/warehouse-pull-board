@@ -107,9 +107,11 @@ export function HomePage() {
       <header className="border-b border-slate-800/90 bg-gradient-to-b from-slate-900 to-slate-950">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 py-6 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <div className="flex h-13 w-13 items-center justify-center rounded-2xl bg-sky-500/15 border border-sky-400/35 text-sky-300 shadow-lg shadow-sky-950/50">
-              <Tv className="h-7 w-7" />
-            </div>
+            <img
+              src="/company-logo.png"
+              alt="Company Logo"
+              className="h-12 w-auto object-contain select-none"
+            />
             <div>
               <div className="flex items-center gap-2.5">
                 <span className="text-xs font-extrabold tracking-[0.2em] text-sky-400 uppercase">
@@ -459,9 +461,11 @@ export function HomePage() {
             />
             <div className="p-5 space-y-4 text-center">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
-                  {settings.warehouseName}
-                </span>
+                <img
+                  src="/company-logo.png"
+                  alt="Company Logo"
+                  className="h-9 w-auto object-contain"
+                />
                 <button
                   onClick={() => setQrDept(null)}
                   className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white print:hidden"

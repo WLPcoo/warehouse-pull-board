@@ -7,6 +7,16 @@
         <!-- Fullscreen Dark Warehouse Background -->
         <Rectangle width="1920" height="1080" color="0x020617FF" />
 
+        <!-- Subtle Centered Company Watermark behind Pull Cards -->
+        <Poster
+            id="centerWatermark"
+            uri="pkg:/images/company-logo.png"
+            translation="[510, 344]"
+            width="900"
+            height="452"
+            opacity="0.18"
+            loadDisplayMode="scaleToFit" />
+
         <!-- Top Broadcast Header -->
         <Rectangle id="headerBg" width="1920" height="136" color="0x0B1325FF" />
         <Rectangle id="headerAccent" width="1920" height="6" color="0x38BDF8FF" />
@@ -143,14 +153,14 @@
         </Group>
 
         <!-- Footer Bar -->
-        <Rectangle translation="[0, 1026]" width="1920" height="54" color="0x090F1EFF" />
-        <Rectangle translation="[0, 1026]" width="1920" height="2" color="0x1E293BFF" />
+        <Rectangle translation="[0, 1018]" width="1920" height="62" color="0x090F1EE8" />
+        <Rectangle translation="[0, 1018]" width="1920" height="2" color="0x1E293BFF" />
 
-        <Rectangle id="statusDot" translation="[48, 1046]" width="14" height="14" color="0xF59E0BFF" />
+        <Rectangle id="statusDot" translation="[48, 1042]" width="14" height="14" color="0xF59E0BFF" />
         <Label
             id="footerLeftLabel"
-            translation="[74, 1036]"
-            width="780"
+            translation="[74, 1032]"
+            width="640"
             height="34"
             text="Connecting to Pull Board server..."
             font="font:SmallestBoldSystemFont"
@@ -159,8 +169,8 @@
 
         <Label
             id="footerCenterLabel"
-            translation="[860, 1036]"
-            width="240"
+            translation="[726, 1032]"
+            width="200"
             height="34"
             text="Page 1 / 1"
             font="font:SmallestBoldSystemFont"
@@ -170,14 +180,24 @@
 
         <Label
             id="footerRightLabel"
-            translation="[1110, 1036]"
-            width="762"
+            translation="[934, 1032]"
+            width="716"
             height="34"
-            text="[OK] Department   [&lt; &gt;] Page   [*] Server URL   [Play] Refresh"
+            text="[OK] Dept   [&lt; &gt;] Page   [*] Server   [Play] Refresh"
             font="font:SmallestSystemFont"
             color="0x94A3B8FF"
             horizAlign="right"
             vertAlign="center" />
+
+        <!-- Full-Color Company Logo Bug (Bottom-Right Corner) -->
+        <Poster
+            id="cornerLogo"
+            uri="pkg:/images/company-logo.png"
+            translation="[1676, 974]"
+            width="196"
+            height="98"
+            opacity="0.96"
+            loadDisplayMode="scaleToFit" />
 
         <!-- Department Picker Overlay (Press OK on Roku Remote) -->
         <Group id="deptOverlay" visible="false">

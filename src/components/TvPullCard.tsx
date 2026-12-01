@@ -66,7 +66,7 @@ export function TvPullCard({
   return (
     <article
       className={[
-        'relative flex flex-col rounded-2xl border bg-slate-900/90 backdrop-blur-sm overflow-hidden transition-all',
+        'relative flex flex-col rounded-2xl border bg-slate-900/75 backdrop-blur-sm overflow-hidden transition-all',
         isOverdue
           ? 'border-rose-500/80 animate-overdue'
           : isSoon

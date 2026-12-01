@@ -243,38 +243,38 @@ sub renderBoard()
         pageCount = pulls.Count() - startIdx
         if pageCount > 6 then pageCount = 6
 
-        ' Dynamically size & arrange cards so 1-3 pulls fill the entire TV screen!
+        ' Dynamically size & arrange cards so 1-3 pulls fill the screen cleanly above the bottom-right logo bug
         layouts = []
         if pageCount = 1
             layouts = [
-                { x: 48, y: 156, w: 1824, h: 848 }
+                { x: 48, y: 156, w: 1824, h: 810 }
             ]
         else if pageCount = 2
             layouts = [
-                { x: 48, y: 156, w: 900, h: 848 },
-                { x: 972, y: 156, w: 900, h: 848 }
+                { x: 48, y: 156, w: 900, h: 810 },
+                { x: 972, y: 156, w: 900, h: 810 }
             ]
         else if pageCount = 3
             layouts = [
-                { x: 48, y: 156, w: 592, h: 848 },
-                { x: 664, y: 156, w: 592, h: 848 },
-                { x: 1280, y: 156, w: 592, h: 848 }
+                { x: 48, y: 156, w: 592, h: 810 },
+                { x: 664, y: 156, w: 592, h: 810 },
+                { x: 1280, y: 156, w: 592, h: 810 }
             ]
         else if pageCount = 4
             layouts = [
-                { x: 48, y: 156, w: 900, h: 412 },
-                { x: 972, y: 156, w: 900, h: 412 },
-                { x: 48, y: 592, w: 900, h: 412 },
-                { x: 972, y: 592, w: 900, h: 412 }
+                { x: 48, y: 156, w: 900, h: 394 },
+                { x: 972, y: 156, w: 900, h: 394 },
+                { x: 48, y: 572, w: 900, h: 394 },
+                { x: 972, y: 572, w: 900, h: 394 }
             ]
         else
             layouts = [
-                { x: 48, y: 156, w: 592, h: 412 },
-                { x: 664, y: 156, w: 592, h: 412 },
-                { x: 1280, y: 156, w: 592, h: 412 },
-                { x: 48, y: 592, w: 592, h: 412 },
-                { x: 664, y: 592, w: 592, h: 412 },
-                { x: 1280, y: 592, w: 592, h: 412 }
+                { x: 48, y: 156, w: 592, h: 394 },
+                { x: 664, y: 156, w: 592, h: 394 },
+                { x: 1280, y: 156, w: 592, h: 394 },
+                { x: 48, y: 572, w: 592, h: 394 },
+                { x: 664, y: 572, w: 592, h: 394 },
+                { x: 1280, y: 572, w: 592, h: 394 }
             ]
         end if
 
