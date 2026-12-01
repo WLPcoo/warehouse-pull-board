@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type {
+  ActivityEntry,
   BoardSettings,
   CreatePullSheetInput,
   DepartmentId,
@@ -48,13 +49,43 @@ const DEFAULT_SETTINGS: BoardSettings = {
   },
 };
 
+const CREW_STORAGE_KEY = 'pullboard_crew_name';
+
 export function usePullBoard() {
   const [pulls, setPulls] = useState<PullSheet[]>([]);
+  const [activity, setActivity] = useState<ActivityEntry[]>([]);
+  const [knownCrewNames, setKnownCrewNames] = useState<string[]>([]);
+  const [crewName, setCrewNameState] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem(CREW_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
   const [settings, setSettings] = useState<BoardSettings>(DEFAULT_SETTINGS);
   const [networkInfo, setNetworkInfo] = useState<NetworkInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [connected, setConnected] = useState(false);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string>(new Date().toISOString());
+
+  const setCrewName = useCallback((nextName: string) => {
+    const clean = nextName.trim();
+    setCrewNameState(clean);
+    try {
+      if (clean) window.localStorage.setItem(CREW_STORAGE_KEY, clean);
+      else window.localStorage.removeItem(CREW_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const authHeaders = useCallback((): Record<string, string> => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (crewName.trim()) {
+      headers['X-Crew-Name'] = crewName.trim();
+    }
+    return headers;
+  }, [crewName]);
 
   const fetchPulls = useCallback(async () => {
     const res = await fetch('/api/pulls');
@@ -62,6 +93,22 @@ export function usePullBoard() {
     const data = (await res.json()) as { pulls: PullSheet[] };
     setPulls(data.pulls);
     setLastUpdatedAt(new Date().toISOString());
+  }, []);
+
+  const fetchActivity = useCallback(async () => {
+    try {
+      const res = await fetch('/api/activity?limit=200');
+      if (res.ok) {
+        const data = (await res.json()) as {
+          activity: ActivityEntry[];
+          crewNames: string[];
+        };
+        setActivity(data.activity);
+        setKnownCrewNames(data.crewNames);
+      }
+    } catch {
+      // ignore
+    }
   }, []);
 
   const fetchSettings = useCallback(async () => {
@@ -84,7 +131,7 @@ export function usePullBoard() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([fetchPulls(), fetchSettings(), fetchNetworkInfo()])
+    Promise.all([fetchPulls(), fetchActivity(), fetchSettings(), fetchNetworkInfo()])
       .catch(() => {})
       .finally(() => {
         if (active) setLoading(false);
@@ -105,6 +152,7 @@ export function usePullBoard() {
           const msg = JSON.parse(event.data) as { type: string };
           if (msg.type === 'pulls_updated') {
             fetchPulls().catch(() => {});
+            fetchActivity().catch(() => {});
           } else if (msg.type === 'settings_updated') {
             fetchSettings().catch(() => {});
           }
@@ -125,6 +173,7 @@ export function usePullBoard() {
     // Safety fallback poll every 60s in case a TV browser drops SSE silently
     const fallbackInterval = window.setInterval(() => {
       fetchPulls().catch(() => {});
+      fetchActivity().catch(() => {});
     }, 60000);
 
     return () => {
@@ -133,39 +182,48 @@ export function usePullBoard() {
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       window.clearInterval(fallbackInterval);
     };
-  }, [fetchPulls, fetchSettings, fetchNetworkInfo]);
+  }, [fetchPulls, fetchActivity, fetchSettings, fetchNetworkInfo]);
 
   const createPull = useCallback(async (input: CreatePullSheetInput) => {
     const res = await fetch('/api/pulls', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify(input),
     });
     if (!res.ok) throw new Error('Failed to create pull sheet');
     const data = (await res.json()) as { pull: PullSheet };
     setPulls((prev) => [...prev, data.pull]);
     return data.pull;
-  }, []);
+  }, [authHeaders]);
 
   const updatePull = useCallback(async (id: string, patch: UpdatePullSheetInput) => {
     const res = await fetch(`/api/pulls/${id}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify(patch),
     });
     if (!res.ok) throw new Error('Failed to update pull sheet');
     const data = (await res.json()) as { pull: PullSheet };
     setPulls((prev) => prev.map((p) => (p.id === id ? data.pull : p)));
     return data.pull;
-  }, []);
+  }, [authHeaders]);
 
   const toggleItem = useCallback(async (sheetId: string, itemId: string) => {
+    const actor = crewName.trim();
+    const nowIso = new Date().toISOString();
     // Optimistic UI update for instant feedback on warehouse phones/tablets
     setPulls((prev) =>
       prev.map((sheet) => {
         if (sheet.id !== sheetId) return sheet;
         const nextItems = sheet.items.map((item) =>
-          item.id === itemId ? { ...item, pulled: !item.pulled } : item
+          item.id === itemId
+            ? {
+                ...item,
+                pulled: !item.pulled,
+                pulledBy: !item.pulled ? actor || undefined : undefined,
+                pulledAt: !item.pulled ? nowIso : undefined,
+              }
+            : item
         );
         const targetNowPulled = nextItems.find((i) => i.id === itemId)?.pulled;
         const nextStatus =
@@ -176,27 +234,34 @@ export function usePullBoard() {
 
     const res = await fetch(`/api/pulls/${sheetId}/items/${itemId}/toggle`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({}),
+      headers: authHeaders(),
+      body: JSON.stringify({ actor }),
     });
     if (res.ok) {
       const data = (await res.json()) as { pull: PullSheet };
       setPulls((prev) => prev.map((p) => (p.id === sheetId ? data.pull : p)));
+      fetchActivity().catch(() => {});
     } else {
       fetchPulls().catch(() => {});
     }
-  }, [fetchPulls]);
+  }, [crewName, authHeaders, fetchPulls, fetchActivity]);
 
   const duplicatePull = useCallback(async (id: string) => {
-    const res = await fetch(`/api/pulls/${id}/duplicate`, { method: 'POST' });
+    const res = await fetch(`/api/pulls/${id}/duplicate`, {
+      method: 'POST',
+      headers: authHeaders(),
+    });
     if (!res.ok) throw new Error('Failed to duplicate pull sheet');
     const data = (await res.json()) as { pull: PullSheet };
     setPulls((prev) => [...prev, data.pull]);
     return data.pull;
-  }, []);
+  }, [authHeaders]);
 
   const autoSplitPull = useCallback(async (id: string) => {
-    const res = await fetch(`/api/pulls/${id}/auto-split`, { method: 'POST' });
+    const res = await fetch(`/api/pulls/${id}/auto-split`, {
+      method: 'POST',
+      headers: authHeaders(),
+    });
     if (!res.ok) throw new Error('Failed to auto-split pull sheet');
     const data = (await res.json()) as {
       ok: boolean;
@@ -205,15 +270,25 @@ export function usePullBoard() {
     };
     await fetchPulls();
     return data;
-  }, [fetchPulls]);
+  }, [authHeaders, fetchPulls]);
 
   const deletePull = useCallback(async (id: string) => {
     setPulls((prev) => prev.filter((p) => p.id !== id));
-    const res = await fetch(`/api/pulls/${id}`, { method: 'DELETE' });
+    const res = await fetch(`/api/pulls/${id}`, {
+      method: 'DELETE',
+      headers: authHeaders(),
+    });
     if (!res.ok) {
       fetchPulls().catch(() => {});
     }
-  }, [fetchPulls]);
+  }, [authHeaders, fetchPulls]);
+
+  const clearActivity = useCallback(async () => {
+    const res = await fetch('/api/activity', { method: 'DELETE' });
+    if (res.ok) {
+      setActivity([]);
+    }
+  }, []);
 
   const parseKeepText = useCallback(async (text: string): Promise<ParsedKeepPreview> => {
     const res = await fetch('/api/pulls/parse-keep', {
@@ -274,6 +349,10 @@ export function usePullBoard() {
 
   return {
     pulls,
+    activity,
+    knownCrewNames,
+    crewName,
+    setCrewName,
     settings,
     networkInfo,
     loading,
@@ -285,6 +364,7 @@ export function usePullBoard() {
     duplicatePull,
     autoSplitPull,
     deletePull,
+    clearActivity,
     parseKeepText,
     updateBoardSettings,
     seedDemo,

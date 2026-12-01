@@ -4,6 +4,8 @@ import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { DEPARTMENTS } from '../shared/departments.ts';
 import type {
+  ActivityAction,
+  ActivityEntry,
   BoardSettings,
   CreatePullSheetInput,
   DepartmentId,
@@ -58,15 +60,45 @@ db.exec(`
     name TEXT NOT NULL,
     quantity INTEGER NOT NULL DEFAULT 1,
     pulled INTEGER NOT NULL DEFAULT 0,
+    pulled_by TEXT DEFAULT '',
+    pulled_at TEXT DEFAULT '',
     notes TEXT DEFAULT '',
     FOREIGN KEY (pull_sheet_id) REFERENCES pull_sheets(id) ON DELETE CASCADE
   );
+
+  CREATE TABLE IF NOT EXISTS activity_log (
+    id TEXT PRIMARY KEY,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    pull_sheet_id TEXT DEFAULT '',
+    job_name TEXT NOT NULL DEFAULT '',
+    department TEXT NOT NULL DEFAULT 'audio',
+    item_name TEXT DEFAULT '',
+    item_quantity INTEGER DEFAULT NULL,
+    details TEXT DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_activity_created_at
+    ON activity_log(created_at DESC);
 
   CREATE TABLE IF NOT EXISTS app_settings (
     key TEXT PRIMARY KEY,
     value_json TEXT NOT NULL
   );
 `);
+
+// Safe online schema migration for existing SQLite databases (preserves all live Railway /data rows)
+{
+  const cols = db.prepare('PRAGMA table_info(pull_items)').all() as Array<{ name: string }>;
+  const colNames = new Set(cols.map((c) => c.name));
+  if (!colNames.has('pulled_by')) {
+    db.exec("ALTER TABLE pull_items ADD COLUMN pulled_by TEXT DEFAULT ''");
+  }
+  if (!colNames.has('pulled_at')) {
+    db.exec("ALTER TABLE pull_items ADD COLUMN pulled_at TEXT DEFAULT ''");
+  }
+}
 
 export interface StoredSettings {
   warehouseName: string;
@@ -210,6 +242,8 @@ interface ItemRow {
   name: string;
   quantity: number;
   pulled: number;
+  pulled_by: string;
+  pulled_at: string;
   notes: string;
 }
 
@@ -227,6 +261,8 @@ function hydratePulls(rows: PullRow[]): PullSheet[] {
       name: r.name,
       quantity: r.quantity,
       pulled: Boolean(r.pulled),
+      pulledBy: r.pulled_by || undefined,
+      pulledAt: r.pulled_at || undefined,
       notes: r.notes || undefined,
     });
     itemsBySheet.set(r.pull_sheet_id, list);
@@ -366,19 +402,24 @@ export function updatePullSheet(id: string, patch: UpdatePullSheetInput): PullSh
   );
 
   if (patch.items) {
+    const prevById = new Map(existing.items.map((i) => [i.id, i]));
     db.prepare('DELETE FROM pull_items WHERE pull_sheet_id = ?').run(id);
     const insertItem = db.prepare(
-      `INSERT INTO pull_items (id, pull_sheet_id, sort_order, name, quantity, pulled, notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO pull_items (id, pull_sheet_id, sort_order, name, quantity, pulled, pulled_by, pulled_at, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
     patch.items.forEach((item, idx) => {
+      const prev = item.id ? prevById.get(item.id) : undefined;
+      const isPulled = Boolean(item.pulled);
       insertItem.run(
         item.id || crypto.randomUUID(),
         id,
         idx,
         item.name.trim(),
         Math.max(1, Math.round(item.quantity || 1)),
-        item.pulled ? 1 : 0,
+        isPulled ? 1 : 0,
+        isPulled ? prev?.pulledBy || '' : '',
+        isPulled ? prev?.pulledAt || '' : '',
         (item.notes || '').trim()
       );
     });
@@ -415,10 +456,110 @@ export function upsertExternalPullSheet(input: CreatePullSheetInput): PullSheet 
   })!;
 }
 
+export function recordActivity(entry: {
+  actor: string;
+  action: ActivityAction;
+  pullSheetId?: string;
+  jobName: string;
+  department: DepartmentId;
+  itemName?: string;
+  itemQuantity?: number;
+  details?: string;
+}): ActivityEntry {
+  const id = crypto.randomUUID();
+  const createdAt = new Date().toISOString();
+  const cleanActor = (entry.actor || 'Warehouse Crew').trim().slice(0, 60);
+
+  db.prepare(
+    `INSERT INTO activity_log (
+      id, actor, action, pull_sheet_id, job_name, department,
+      item_name, item_quantity, details, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    id,
+    cleanActor,
+    entry.action,
+    entry.pullSheetId || '',
+    entry.jobName,
+    entry.department,
+    entry.itemName || '',
+    entry.itemQuantity ?? null,
+    entry.details || '',
+    createdAt
+  );
+
+  return {
+    id,
+    actor: cleanActor,
+    action: entry.action,
+    pullSheetId: entry.pullSheetId,
+    jobName: entry.jobName,
+    department: entry.department,
+    itemName: entry.itemName,
+    itemQuantity: entry.itemQuantity,
+    details: entry.details,
+    createdAt,
+  };
+}
+
+interface ActivityRow {
+  id: string;
+  actor: string;
+  action: ActivityAction;
+  pull_sheet_id: string;
+  job_name: string;
+  department: DepartmentId;
+  item_name: string;
+  item_quantity: number | null;
+  details: string;
+  created_at: string;
+}
+
+export function listActivity(limit = 150): ActivityEntry[] {
+  const rows = db
+    .prepare('SELECT * FROM activity_log ORDER BY created_at DESC LIMIT ?')
+    .all(Math.min(500, Math.max(1, limit))) as unknown as ActivityRow[];
+
+  return rows.map((r) => ({
+    id: r.id,
+    actor: r.actor,
+    action: r.action,
+    pullSheetId: r.pull_sheet_id || undefined,
+    jobName: r.job_name,
+    department: r.department,
+    itemName: r.item_name || undefined,
+    itemQuantity: r.item_quantity ?? undefined,
+    details: r.details || undefined,
+    createdAt: r.created_at,
+  }));
+}
+
+export function listKnownCrewNames(): string[] {
+  const names = new Set<string>();
+  const actRows = db
+    .prepare('SELECT DISTINCT actor FROM activity_log ORDER BY created_at DESC LIMIT 30')
+    .all() as Array<{ actor: string }>;
+  for (const r of actRows) {
+    if (r.actor && r.actor !== 'Warehouse Crew') names.add(r.actor);
+  }
+  const sheetRows = db
+    .prepare("SELECT DISTINCT assigned_to FROM pull_sheets WHERE assigned_to != '' LIMIT 30")
+    .all() as Array<{ assigned_to: string }>;
+  for (const r of sheetRows) {
+    if (r.assigned_to) names.add(r.assigned_to);
+  }
+  return Array.from(names).slice(0, 20);
+}
+
+export function clearActivityLog(): void {
+  db.prepare('DELETE FROM activity_log').run();
+}
+
 export function togglePullItem(
   sheetId: string,
   itemId: string,
-  forcedState?: boolean
+  forcedState?: boolean,
+  actor?: string
 ): PullSheet | null {
   const sheet = getPullSheet(sheetId);
   if (!sheet) return null;
@@ -428,9 +569,14 @@ export function togglePullItem(
 
   const nextPulled = forcedState !== undefined ? forcedState : !target.pulled;
   const now = new Date().toISOString();
+  const cleanActor = (actor || '').trim();
 
-  db.prepare('UPDATE pull_items SET pulled = ? WHERE id = ? AND pull_sheet_id = ?').run(
+  db.prepare(
+    'UPDATE pull_items SET pulled = ?, pulled_by = ?, pulled_at = ? WHERE id = ? AND pull_sheet_id = ?'
+  ).run(
     nextPulled ? 1 : 0,
+    nextPulled ? cleanActor : '',
+    nextPulled ? now : '',
     itemId,
     sheetId
   );
@@ -441,11 +587,23 @@ export function togglePullItem(
     nextStatus = 'pulling';
   }
 
-  db.prepare('UPDATE pull_sheets SET status = ?, updated_at = ? WHERE id = ?').run(
-    nextStatus,
-    now,
-    sheetId
-  );
+  // If no lead tech is assigned yet, tag the first crew member who starts pulling
+  const nextAssignedTo =
+    nextPulled && !sheet.assignedTo && cleanActor ? cleanActor : sheet.assignedTo || '';
+
+  db.prepare(
+    'UPDATE pull_sheets SET status = ?, assigned_to = ?, updated_at = ? WHERE id = ?'
+  ).run(nextStatus, nextAssignedTo, now, sheetId);
+
+  recordActivity({
+    actor: cleanActor || 'Warehouse Crew',
+    action: nextPulled ? 'item_pulled' : 'item_unchecked',
+    pullSheetId: sheet.id,
+    jobName: sheet.jobName,
+    department: sheet.department,
+    itemName: target.name,
+    itemQuantity: target.quantity,
+  });
 
   return getPullSheet(sheetId);
 }

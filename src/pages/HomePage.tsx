@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  Activity,
   AlertTriangle,
   Check,
   ClipboardList,
@@ -22,14 +23,17 @@ import type { DepartmentId } from '../../shared/types';
 import { usePullBoard } from '../hooks/usePullBoard';
 import { KeepImportModal } from '../components/KeepImportModal';
 import { SettingsModal } from '../components/SettingsModal';
+import { ActivityLogModal } from '../components/ActivityLogModal';
 
 export function HomePage() {
   const {
     pulls,
+    activity,
     settings,
     networkInfo,
     connected,
     createPull,
+    clearActivity,
     parseKeepText,
     updateBoardSettings,
     seedDemo,
@@ -43,6 +47,7 @@ export function HomePage() {
   const [customRotate, setCustomRotate] = useState(true);
   const [keepOpen, setKeepOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
   const [qrDept, setQrDept] = useState<DepartmentId | null>(null);
 
   const baseTvOrigin = useMemo(() => {
@@ -149,6 +154,18 @@ export function HomePage() {
               <ClipboardList className="h-4 w-4" />
               Open Floor Manager
             </Link>
+            <button
+              onClick={() => setActivityOpen(true)}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 px-3.5 py-2.5 text-sm font-bold text-slate-200"
+            >
+              <Activity className="h-4 w-4 text-sky-400" />
+              Crew Log
+              {activity.length > 0 && (
+                <span className="rounded-md bg-sky-500/20 px-1.5 py-0.5 font-mono text-xs text-sky-300">
+                  {activity.length}
+                </span>
+              )}
+            </button>
             <button
               onClick={() => setSettingsOpen(true)}
               className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 px-3.5 py-2.5 text-sm font-bold text-slate-200"
@@ -449,6 +466,14 @@ export function HomePage() {
           onSeedDemo={seedDemo}
           onClearAll={clearAllPulls}
           onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {activityOpen && (
+        <ActivityLogModal
+          activity={activity}
+          onClearActivity={clearActivity}
+          onClose={() => setActivityOpen(false)}
         />
       )}
 

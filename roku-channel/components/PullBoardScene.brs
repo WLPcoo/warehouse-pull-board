@@ -49,7 +49,8 @@ sub init()
 
     ' Department Picker Overlay
     m.deptOverlay = m.top.findNode("deptOverlay")
-    m.deptList = m.top.findNode("deptList")
+    m.deptListHost = m.top.findNode("deptListHost")
+    m.deptList = invalid
     m.deptOptions = [
         { id: "all", rotate: false, label: "All Warehouse (Overview Grid)" },
         { id: "all", rotate: true, label: "All Warehouse (Auto-Rotate Depts)" },
@@ -61,18 +62,10 @@ sub init()
         { id: "trucking", rotate: false, label: "Trucking Department" }
     ]
 
-    content = CreateObject("roSGNode", "ContentNode")
-    for each opt in m.deptOptions
-        item = content.createChild("ContentNode")
-        item.title = opt.label
-    end for
-    m.deptList.content = content
-    m.deptList.observeField("itemSelected", "onDeptSelected")
-
     ' Full-Screen Pull Focus Overlay (Up / Down on Roku remote)
     m.pullFocusOverlay = m.top.findNode("pullFocusOverlay")
-    m.pullFocusList = m.top.findNode("pullFocusList")
-    m.pullFocusList.observeField("itemSelected", "onPullFocusSelected")
+    m.pullFocusListHost = m.top.findNode("pullFocusListHost")
+    m.pullFocusList = invalid
 
     ' Timers
     m.pollTimer = m.top.findNode("pollTimer")
@@ -340,25 +333,58 @@ sub renderBoard()
 end sub
 
 sub openDepartmentPicker()
-    m.deptOverlay.visible = true
+    closePullFocusPicker()
+
+    ' Rebuild a fresh LabelList so itemSelected always fires even if re-picking the same row
+    if m.deptList <> invalid
+        m.deptList.unobserveField("itemSelected")
+        m.deptListHost.removeChild(m.deptList)
+        m.deptList = invalid
+    end if
+
+    list = CreateObject("roSGNode", "LabelList")
+    list.itemSize = [620, 68]
+    list.numRows = 8
+    list.color = "0xE2E8F0FF"
+    list.focusedColor = "0x020617FF"
+    list.focusBitmapBlendColor = "0x38BDF8FF"
+    list.font = "font:SmallBoldSystemFont"
+    list.focusedFont = "font:SmallBoldSystemFont"
+
+    content = CreateObject("roSGNode", "ContentNode")
     selectedIdx = 0
     for i = 0 to m.deptOptions.Count() - 1
         opt = m.deptOptions[i]
+        row = content.createChild("ContentNode")
+        row.title = opt.label
         if opt.id = m.department and opt.rotate = m.rotateMode
             selectedIdx = i
-            exit for
         end if
     end for
+    list.content = content
+    list.observeField("itemSelected", "onDeptSelected")
+
+    m.deptListHost.appendChild(list)
+    m.deptList = list
+
+    m.deptOverlay.visible = true
     m.deptList.jumpToItem = selectedIdx
     m.deptList.setFocus(true)
 end sub
 
 sub closeDepartmentPicker()
+    if m.deptList <> invalid
+        m.deptList.setFocus(false)
+        m.deptList.unobserveField("itemSelected")
+        m.deptListHost.removeChild(m.deptList)
+        m.deptList = invalid
+    end if
     m.deptOverlay.visible = false
     m.top.setFocus(true)
 end sub
 
 sub onDeptSelected()
+    if m.deptList = invalid then return
     idx = m.deptList.itemSelected
     if idx < 0 or idx >= m.deptOptions.Count() then return
 
@@ -381,10 +407,27 @@ sub onDeptSelected()
 end sub
 
 sub openPullFocusPicker()
+    closeDepartmentPicker()
+
     if m.boardData = invalid or m.boardData.pulls = invalid or m.boardData.pulls.Count() = 0
         openDepartmentPicker()
         return
     end if
+
+    if m.pullFocusList <> invalid
+        m.pullFocusList.unobserveField("itemSelected")
+        m.pullFocusListHost.removeChild(m.pullFocusList)
+        m.pullFocusList = invalid
+    end if
+
+    list = CreateObject("roSGNode", "LabelList")
+    list.itemSize = [920, 68]
+    list.numRows = 8
+    list.color = "0xE2E8F0FF"
+    list.focusedColor = "0x020617FF"
+    list.focusBitmapBlendColor = "0xF59E0BFF"
+    list.font = "font:SmallBoldSystemFont"
+    list.focusedFont = "font:SmallBoldSystemFont"
 
     pulls = m.boardData.pulls
     m.pullFocusIds = [""]
@@ -409,18 +452,30 @@ sub openPullFocusPicker()
         end if
     end for
 
-    m.pullFocusList.content = content
+    list.content = content
+    list.observeField("itemSelected", "onPullFocusSelected")
+
+    m.pullFocusListHost.appendChild(list)
+    m.pullFocusList = list
+
     m.pullFocusOverlay.visible = true
     m.pullFocusList.jumpToItem = selectedIdx
     m.pullFocusList.setFocus(true)
 end sub
 
 sub closePullFocusPicker()
+    if m.pullFocusList <> invalid
+        m.pullFocusList.setFocus(false)
+        m.pullFocusList.unobserveField("itemSelected")
+        m.pullFocusListHost.removeChild(m.pullFocusList)
+        m.pullFocusList = invalid
+    end if
     m.pullFocusOverlay.visible = false
     m.top.setFocus(true)
 end sub
 
 sub onPullFocusSelected()
+    if m.pullFocusList = invalid then return
     idx = m.pullFocusList.itemSelected
     if idx < 0 or idx >= m.pullFocusIds.Count() then return
     m.focusedPullId = m.pullFocusIds[idx]

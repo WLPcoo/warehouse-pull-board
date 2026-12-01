@@ -219,16 +219,7 @@
                 font="font:SmallestSystemFont"
                 color="0x94A3B8FF" />
 
-            <LabelList
-                id="deptList"
-                translation="[650, 286]"
-                itemSize="[620, 68]"
-                numRows="8"
-                color="0xE2E8F0FF"
-                focusedColor="0x020617FF"
-                focusBitmapBlendColor="0x38BDF8FF"
-                font="font:SmallBoldSystemFont"
-                focusedFont="font:SmallBoldSystemFont" />
+            <Group id="deptListHost" translation="[650, 286]" />
 
             <Label
                 translation="[650, 864]"
@@ -260,16 +251,7 @@
                 font="font:SmallestSystemFont"
                 color="0x94A3B8FF" />
 
-            <LabelList
-                id="pullFocusList"
-                translation="[500, 286]"
-                itemSize="[920, 68]"
-                numRows="8"
-                color="0xE2E8F0FF"
-                focusedColor="0x020617FF"
-                focusBitmapBlendColor="0xF59E0BFF"
-                font="font:SmallBoldSystemFont"
-                focusedFont="font:SmallBoldSystemFont" />
+            <Group id="pullFocusListHost" translation="[500, 286]" />
 
             <Label
                 translation="[500, 864]"

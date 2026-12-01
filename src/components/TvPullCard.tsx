@@ -251,6 +251,11 @@ export function TvPullCard({
                 >
                   {item.name}
                 </span>
+                {item.pulled && item.pulledBy && (
+                  <span className="shrink-0 rounded bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 text-[11px] font-bold text-emerald-300">
+                    {item.pulledBy}
+                  </span>
+                )}
               </div>
             );
           })

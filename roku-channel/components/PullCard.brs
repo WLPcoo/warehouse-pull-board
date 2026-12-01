@@ -228,12 +228,10 @@ sub renderCard()
         nextNoteText = "NOTE: " + d.notes
         if isTall
             m.notesLabel.font = "font:SmallBoldSystemFont"
-            m.notesLabel.translation = [18, 12]
-            m.notesLabel.height = notesH - 16
+            m.notesLabel.translation = [18, 14]
         else
             m.notesLabel.font = "font:SmallestBoldSystemFont"
-            m.notesLabel.translation = [18, 8]
-            m.notesLabel.height = notesH - 12
+            m.notesLabel.translation = [18, 11]
         end if
 
         ' Only update text/maxWidth when changed so ScrollingLabel keeps scrolling smoothly across 5s polls

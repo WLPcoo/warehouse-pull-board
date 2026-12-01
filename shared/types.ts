@@ -17,7 +17,31 @@ export interface PullItem {
   name: string;
   quantity: number;
   pulled: boolean;
+  pulledBy?: string;
+  pulledAt?: string;
   notes?: string;
+}
+
+export type ActivityAction =
+  | 'item_pulled'
+  | 'item_unchecked'
+  | 'status_changed'
+  | 'pull_created'
+  | 'pull_updated'
+  | 'pull_split'
+  | 'pull_deleted';
+
+export interface ActivityEntry {
+  id: string;
+  actor: string;
+  action: ActivityAction;
+  pullSheetId?: string;
+  jobName: string;
+  department: DepartmentId;
+  itemName?: string;
+  itemQuantity?: number;
+  details?: string;
+  createdAt: string;
 }
 
 export interface PullSheet {

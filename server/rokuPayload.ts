@@ -171,11 +171,13 @@ export function buildRokuBoardPayload(deptParam?: string, publicOrigin?: string)
     const sortedItems = [...p.items].sort((a, b) => Number(a.pulled) - Number(b.pulled));
     const displayItems = sortedItems.slice(0, 40).map((item) => {
       const cleanName = item.name.replace(/\t+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+      const byTag = item.pulled && item.pulledBy ? `  (${item.pulledBy})` : '';
       return {
         name: cleanName,
         quantity: item.quantity,
         pulled: item.pulled,
-        label: `${item.pulled ? '[X]' : '[ ]'}  ${item.quantity}x  ${cleanName}`,
+        pulledBy: item.pulledBy || '',
+        label: `${item.pulled ? '[X]' : '[ ]'}  ${item.quantity}x  ${cleanName}${byTag}`,
       };
     });
 

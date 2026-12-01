@@ -5,12 +5,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import QRCode from 'qrcode';
 import {
+  clearActivityLog,
   clearAllPullSheets,
   createPullSheet,
   deletePullSheet,
   getPublicSettings,
   getPullSheet,
+  listActivity,
+  listKnownCrewNames,
   listPullSheets,
+  recordActivity,
   seedDemoData,
   seedDemoDataIfEmpty,
   togglePullItem,
@@ -110,6 +114,27 @@ app.get('/api/events', (req, res) => {
   });
 });
 
+function getActorFromReq(req: Request): string {
+  const fromBody = typeof req.body?.actor === 'string' ? req.body.actor.trim() : '';
+  const fromHeader =
+    typeof req.headers['x-crew-name'] === 'string' ? req.headers['x-crew-name'].trim() : '';
+  return (fromBody || fromHeader).slice(0, 60);
+}
+
+app.get('/api/activity', (req, res) => {
+  const limit = Number(req.query.limit) || 150;
+  res.json({
+    activity: listActivity(limit),
+    crewNames: listKnownCrewNames(),
+  });
+});
+
+app.delete('/api/activity', (_req, res) => {
+  clearActivityLog();
+  broadcastEvent('pulls_updated');
+  res.json({ ok: true });
+});
+
 app.get('/api/pulls', (req, res) => {
   const deptFilter = typeof req.query.department === 'string' ? req.query.department : null;
   let pulls = listPullSheets();
@@ -142,17 +167,51 @@ app.post('/api/pulls', (req, res) => {
     items: Array.isArray(body.items) ? body.items : [],
   });
 
+  const actor = getActorFromReq(req);
+  if (actor) {
+    recordActivity({
+      actor,
+      action: 'pull_created',
+      pullSheetId: created.id,
+      jobName: created.jobName,
+      department: created.department,
+      details: `${created.items.length} item(s)`,
+    });
+  }
+
   broadcastEvent('pulls_updated', { id: created.id });
   res.status(201).json({ pull: created });
 });
 
 app.patch('/api/pulls/:id', (req, res) => {
   const id = req.params.id;
+  const previous = getPullSheet(id);
   const updated = updatePullSheet(id, req.body as UpdatePullSheetInput);
   if (!updated) {
     res.status(404).json({ error: 'Pull sheet not found' });
     return;
   }
+
+  const actor = getActorFromReq(req) || 'Warehouse Crew';
+  if (previous && req.body?.status && req.body.status !== previous.status) {
+    recordActivity({
+      actor,
+      action: 'status_changed',
+      pullSheetId: updated.id,
+      jobName: updated.jobName,
+      department: updated.department,
+      details: `${previous.status.replace('_', ' ')} → ${updated.status.replace('_', ' ')}`,
+    });
+  } else if (previous) {
+    recordActivity({
+      actor,
+      action: 'pull_updated',
+      pullSheetId: updated.id,
+      jobName: updated.jobName,
+      department: updated.department,
+    });
+  }
+
   broadcastEvent('pulls_updated', { id: updated.id });
   res.json({ pull: updated });
 });
@@ -160,7 +219,8 @@ app.patch('/api/pulls/:id', (req, res) => {
 app.post('/api/pulls/:id/items/:itemId/toggle', (req, res) => {
   const { id, itemId } = req.params;
   const forced = typeof req.body?.pulled === 'boolean' ? req.body.pulled : undefined;
-  const updated = togglePullItem(id, itemId, forced);
+  const actor = getActorFromReq(req);
+  const updated = togglePullItem(id, itemId, forced, actor);
   if (!updated) {
     res.status(404).json({ error: 'Pull sheet or item not found' });
     return;
@@ -293,10 +353,20 @@ app.delete('/api/pulls/all', (_req, res) => {
 });
 
 app.delete('/api/pulls/:id', (req, res) => {
+  const existing = getPullSheet(req.params.id);
   const deleted = deletePullSheet(req.params.id);
   if (!deleted) {
     res.status(404).json({ error: 'Pull sheet not found' });
     return;
+  }
+  if (existing) {
+    recordActivity({
+      actor: getActorFromReq(req) || 'Warehouse Crew',
+      action: 'pull_deleted',
+      pullSheetId: existing.id,
+      jobName: existing.jobName,
+      department: existing.department,
+    });
   }
   broadcastEvent('pulls_updated', { id: req.params.id });
   res.json({ ok: true });

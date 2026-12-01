@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
+  Activity,
   AlertTriangle,
   Check,
   ClipboardPaste,
@@ -18,6 +19,7 @@ import {
   Truck,
   Tv,
   User,
+  UserCheck,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -33,10 +35,16 @@ import { getLoadOutTiming } from '../utils/time';
 import { PullEditorModal } from '../components/PullEditorModal';
 import { KeepImportModal } from '../components/KeepImportModal';
 import { SettingsModal } from '../components/SettingsModal';
+import { CrewSignInModal } from '../components/CrewSignInModal';
+import { ActivityLogModal } from '../components/ActivityLogModal';
 
 export function ManagePage() {
   const {
     pulls,
+    activity,
+    knownCrewNames,
+    crewName,
+    setCrewName,
     settings,
     connected,
     createPull,
@@ -45,6 +53,7 @@ export function ManagePage() {
     duplicatePull,
     autoSplitPull,
     deletePull,
+    clearActivity,
     parseKeepText,
     updateBoardSettings,
     seedDemo,
@@ -85,6 +94,8 @@ export function ManagePage() {
   const [editingPull, setEditingPull] = useState<PullSheet | null>(null);
   const [keepOpen, setKeepOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [switchUserOpen, setSwitchUserOpen] = useState(false);
 
   const filteredPulls = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -171,6 +182,30 @@ export function ManagePage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {crewName && (
+              <button
+                onClick={() => setSwitchUserOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-3 py-2 text-xs font-bold text-emerald-200"
+                title="Switch crew member"
+              >
+                <UserCheck className="h-3.5 w-3.5 text-emerald-400" />
+                <span>{crewName}</span>
+                <span className="text-[10px] text-emerald-400/80 underline ml-0.5">Switch</span>
+              </button>
+            )}
+            <button
+              onClick={() => setActivityOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 px-3 py-2 text-xs sm:text-sm font-bold text-slate-200"
+              title="View crew pull activity log"
+            >
+              <Activity className="h-4 w-4 text-sky-400" />
+              <span className="hidden sm:inline">Activity</span>
+              {activity.length > 0 && (
+                <span className="rounded-md bg-sky-500/20 px-1.5 py-0.5 font-mono text-[10px] text-sky-300">
+                  {activity.length}
+                </span>
+              )}
+            </button>
             <button
               onClick={() => setKeepOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/15 hover:bg-amber-500/25 px-3.5 py-2 text-xs sm:text-sm font-bold text-amber-200"
@@ -525,6 +560,19 @@ export function ManagePage() {
                           >
                             {item.name}
                           </span>
+                          {item.pulled && item.pulledBy && (
+                            <span className="shrink-0 inline-flex items-center gap-1 rounded-md bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[11px] font-bold text-emerald-300">
+                              ✓ {item.pulledBy}
+                              {item.pulledAt && (
+                                <span className="font-mono text-[10px] text-emerald-300/75">
+                                  {new Date(item.pulledAt).toLocaleTimeString([], {
+                                    hour: 'numeric',
+                                    minute: '2-digit',
+                                  })}
+                                </span>
+                              )}
+                            </span>
+                          )}
                         </button>
                       ))
                     )}
@@ -570,6 +618,28 @@ export function ManagePage() {
           onSeedDemo={seedDemo}
           onClearAll={clearAllPulls}
           onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {activityOpen && (
+        <ActivityLogModal
+          activity={activity}
+          onClearActivity={clearActivity}
+          onClose={() => setActivityOpen(false)}
+        />
+      )}
+
+      {(!crewName || switchUserOpen) && (
+        <CrewSignInModal
+          currentName={crewName}
+          knownCrewNames={knownCrewNames}
+          department={deptFilter}
+          allowCancel={Boolean(crewName)}
+          onConfirm={(enteredName) => {
+            setCrewName(enteredName);
+            setSwitchUserOpen(false);
+          }}
+          onClose={() => setSwitchUserOpen(false)}
         />
       )}
     </div>
