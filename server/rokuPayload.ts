@@ -7,28 +7,45 @@ function hexToRokuColor(hex: string, alpha = 'FF'): string {
   return `0x${clean}${alpha}`;
 }
 
-function formatTiming(pull: PullSheet, nowMs: number) {
+function getDayKeyInTz(date: Date, timeZone: string): string {
+  try {
+    return date.toLocaleDateString('en-CA', { timeZone }); // YYYY-MM-DD
+  } catch {
+    return date.toLocaleDateString('en-CA');
+  }
+}
+
+function formatTiming(pull: PullSheet, nowMs: number, timeZone: string) {
   const targetMs = Date.parse(pull.loadOutAt);
   const safeTarget = Number.isNaN(targetMs) ? nowMs : targetMs;
   const diffMs = safeTarget - nowMs;
 
   const dateObj = new Date(safeTarget);
   const nowObj = new Date(nowMs);
-  const isSameDay =
-    dateObj.getFullYear() === nowObj.getFullYear() &&
-    dateObj.getMonth() === nowObj.getMonth() &&
-    dateObj.getDate() === nowObj.getDate();
-
   const tomorrowObj = new Date(nowMs + 24 * 3600 * 1000);
-  const isTomorrow =
-    dateObj.getFullYear() === tomorrowObj.getFullYear() &&
-    dateObj.getMonth() === tomorrowObj.getMonth() &&
-    dateObj.getDate() === tomorrowObj.getDate();
 
-  const timePart = dateObj.toLocaleTimeString('en-US', {
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+  const targetDay = getDayKeyInTz(dateObj, timeZone);
+  const isSameDay = targetDay === getDayKeyInTz(nowObj, timeZone);
+  const isTomorrow = targetDay === getDayKeyInTz(tomorrowObj, timeZone);
+
+  let timePart: string;
+  let dayPart: string;
+  try {
+    timePart = dateObj.toLocaleTimeString('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZone,
+    });
+    dayPart = dateObj.toLocaleDateString('en-US', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      timeZone,
+    });
+  } catch {
+    timePart = dateObj.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    dayPart = dateObj.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  }
 
   let formattedDateTime: string;
   if (isSameDay) {
@@ -36,11 +53,6 @@ function formatTiming(pull: PullSheet, nowMs: number) {
   } else if (isTomorrow) {
     formattedDateTime = `Tomorrow ${timePart}`;
   } else {
-    const dayPart = dateObj.toLocaleDateString('en-US', {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-    });
     formattedDateTime = `${dayPart} ${timePart}`;
   }
 
@@ -101,6 +113,7 @@ const STATUS_COLORS: Record<PullSheet['status'], { bg: string; text: string }> =
 
 export function buildRokuBoardPayload(deptParam?: string, publicOrigin?: string) {
   const settings = getPublicSettings();
+  const timeZone = settings.timeZone || 'America/New_York';
   const nowMs = Date.now();
   const cutoffMs = settings.hideLoadedAfterHours * 3600 * 1000;
 
@@ -142,7 +155,7 @@ export function buildRokuBoardPayload(deptParam?: string, publicOrigin?: string)
   const formattedPulls = pulls.map((p) => {
     const pDept = DEPARTMENT_MAP[p.department];
     const pStatus = STATUS_MAP[p.status];
-    const timing = formatTiming(p, nowMs);
+    const timing = formatTiming(p, nowMs, timeZone);
 
     if (p.status === 'to_pull') toPull++;
     else if (p.status === 'pulling') pulling++;
@@ -202,6 +215,25 @@ export function buildRokuBoardPayload(deptParam?: string, publicOrigin?: string)
   });
 
   const nowDate = new Date(nowMs);
+  let clockTime: string;
+  let clockDate: string;
+  try {
+    clockTime = nowDate.toLocaleTimeString('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZone,
+    });
+    clockDate = nowDate.toLocaleDateString('en-US', {
+      weekday: 'long',
+      month: 'short',
+      day: 'numeric',
+      timeZone,
+    });
+  } catch {
+    clockTime = nowDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    clockDate = nowDate.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+  }
+
   const cleanOrigin = (publicOrigin || '').replace(/\/+$/, '');
   const manageUrl = cleanOrigin
     ? `${cleanOrigin}/manage${isSpecificDept ? `?dept=${deptId}` : ''}`
@@ -219,15 +251,8 @@ export function buildRokuBoardPayload(deptParam?: string, publicOrigin?: string)
     showDepartmentBadge: !isSpecificDept,
     manageUrl,
     qrImageUrl,
-    clockTime: nowDate.toLocaleTimeString('en-US', {
-      hour: 'numeric',
-      minute: '2-digit',
-    }),
-    clockDate: nowDate.toLocaleDateString('en-US', {
-      weekday: 'long',
-      month: 'short',
-      day: 'numeric',
-    }),
+    clockTime,
+    clockDate,
     pageIntervalSeconds: settings.tvPageIntervalSeconds,
     rotateIntervalSeconds: settings.tvRotateIntervalSeconds,
     counts: {

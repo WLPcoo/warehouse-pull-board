@@ -76,6 +76,7 @@ export interface RentmanSettings {
 
 export interface BoardSettings {
   warehouseName: string;
+  timeZone: string;
   tvPageIntervalSeconds: number;
   tvRotateIntervalSeconds: number;
   hideLoadedAfterHours: number;

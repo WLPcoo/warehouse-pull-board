@@ -29,6 +29,7 @@ export function TvBoardPage() {
   const [pageIndex, setPageIndex] = useState(0);
   const [rotateIndex, setRotateIndex] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [focusedPullId, setFocusedPullId] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showHud, setShowHud] = useState(true);
 
@@ -105,16 +106,23 @@ export function TvBoardPage() {
     return sortPullsForBoard(filtered, settings.hideLoadedAfterHours);
   }, [pulls, activeDeptId, selectedDepartments, settings.hideLoadedAfterHours]);
 
+  const focusedPull = useMemo(
+    () => (focusedPullId ? visiblePulls.find((p) => p.id === focusedPullId) || null : null),
+    [focusedPullId, visiblePulls]
+  );
+
   // Cards per page based on font scale
   const cardsPerPage =
     settings.tvFontScale === 'xlarge' ? 4 : settings.tvFontScale === 'large' ? 4 : 6;
 
-  const totalPages = Math.max(1, Math.ceil(visiblePulls.length / cardsPerPage));
+  const totalPages = focusedPull ? 1 : Math.max(1, Math.ceil(visiblePulls.length / cardsPerPage));
   const safePageIndex = pageIndex % totalPages;
-  const pagePulls = visiblePulls.slice(
-    safePageIndex * cardsPerPage,
-    safePageIndex * cardsPerPage + cardsPerPage
-  );
+  const pagePulls = focusedPull
+    ? [focusedPull]
+    : visiblePulls.slice(
+        safePageIndex * cardsPerPage,
+        safePageIndex * cardsPerPage + cardsPerPage
+      );
 
   // Reset page when department changes
   useEffect(() => {
@@ -454,6 +462,10 @@ export function TvBoardPage() {
                 touchCheckoff={settings.tvTouchCheckoff}
                 onToggleItem={toggleItem}
                 layoutMode={layoutMode}
+                isFocused={Boolean(focusedPull)}
+                onToggleFocus={(id) =>
+                  setFocusedPullId((cur) => (cur === id ? null : id))
+                }
               />
             ))}
           </div>

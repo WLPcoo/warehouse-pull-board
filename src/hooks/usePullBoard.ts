@@ -25,6 +25,7 @@ export interface ParsedKeepPreview {
 
 const DEFAULT_SETTINGS: BoardSettings = {
   warehouseName: 'MAIN WAREHOUSE',
+  timeZone: 'America/New_York',
   tvPageIntervalSeconds: 18,
   tvRotateIntervalSeconds: 20,
   hideLoadedAfterHours: 12,

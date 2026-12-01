@@ -183,7 +183,7 @@
             translation="[934, 1032]"
             width="716"
             height="34"
-            text="[OK] Dept   [&lt; &gt;] Page   [*] Server   [Play] Refresh"
+            text="[OK] Dept   [^ v] Focus Pull   [&lt; &gt;] Page   [*] Server"
             font="font:SmallestSystemFont"
             color="0x94A3B8FF"
             horizAlign="right"
@@ -235,6 +235,47 @@
                 width="620"
                 height="36"
                 text="[OK] Select    [Back] Cancel    [*] Change Server URL"
+                font="font:SmallestSystemFont"
+                color="0x94A3B8FF"
+                horizAlign="center" />
+        </Group>
+
+        <!-- Full-Screen Pull List Focus Picker (Press Up / Down on Roku Remote) -->
+        <Group id="pullFocusOverlay" visible="false">
+            <Rectangle width="1920" height="1080" color="0x020617D9" />
+            <Rectangle translation="[460, 150]" width="1000" height="780" color="0x0F172AFF" />
+            <Rectangle translation="[460, 150]" width="1000" height="8" color="0xF59E0BFF" />
+            <Label
+                translation="[500, 180]"
+                width="920"
+                height="48"
+                text="View a Pull List Full Screen"
+                font="font:MediumBoldSystemFont"
+                color="0xFFFFFFFF" />
+            <Label
+                translation="[500, 232]"
+                width="920"
+                height="32"
+                text="Choose a pull list to spotlight full-screen, or Show All to return to the grid"
+                font="font:SmallestSystemFont"
+                color="0x94A3B8FF" />
+
+            <LabelList
+                id="pullFocusList"
+                translation="[500, 286]"
+                itemSize="[920, 68]"
+                numRows="8"
+                color="0xE2E8F0FF"
+                focusedColor="0x020617FF"
+                focusBitmapBlendColor="0xF59E0BFF"
+                font="font:SmallBoldSystemFont"
+                focusedFont="font:SmallBoldSystemFont" />
+
+            <Label
+                translation="[500, 864]"
+                width="920"
+                height="36"
+                text="[OK] View Full Screen    [Back] Cancel"
                 font="font:SmallestSystemFont"
                 color="0x94A3B8FF"
                 horizAlign="center" />

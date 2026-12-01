@@ -20,6 +20,8 @@ sub init()
     m.notesBg = m.top.findNode("notesBg")
     m.notesAccent = m.top.findNode("notesAccent")
     m.notesLabel = m.top.findNode("notesLabel")
+    m.lastNotesText = ""
+    m.lastNotesWidth = 0
 
     ' Pre-create a reusable pool of 32 checklist row labels (avoids recreating nodes every poll)
     m.itemPool = []
@@ -221,16 +223,31 @@ sub renderCard()
         m.notesBg.width = w - pad * 2
         m.notesBg.height = notesH
         m.notesAccent.height = notesH
-        m.notesLabel.width = w - pad * 2 - 28
-        m.notesLabel.height = notesH - 8
+
+        nextMaxW = w - pad * 2 - 32
+        nextNoteText = "NOTE: " + d.notes
         if isTall
             m.notesLabel.font = "font:SmallBoldSystemFont"
+            m.notesLabel.translation = [18, 12]
+            m.notesLabel.height = notesH - 16
         else
             m.notesLabel.font = "font:SmallestBoldSystemFont"
+            m.notesLabel.translation = [18, 8]
+            m.notesLabel.height = notesH - 12
         end if
-        m.notesLabel.text = "NOTE: " + d.notes
+
+        ' Only update text/maxWidth when changed so ScrollingLabel keeps scrolling smoothly across 5s polls
+        if m.lastNotesWidth <> nextMaxW
+            m.lastNotesWidth = nextMaxW
+            m.notesLabel.maxWidth = nextMaxW
+        end if
+        if m.lastNotesText <> nextNoteText
+            m.lastNotesText = nextNoteText
+            m.notesLabel.text = nextNoteText
+        end if
     else
         m.notesGroup.visible = false
+        m.lastNotesText = ""
     end if
 
     ' Dynamic Checklist Area (fills ALL available height & uses 2 columns when full-screen!)

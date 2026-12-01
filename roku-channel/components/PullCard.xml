@@ -113,19 +113,20 @@
             vertAlign="center"
             visible="false" />
 
-        <!-- Warehouse Notes Box (pinned dynamically to bottom of card) -->
+        <!-- Warehouse Notes Box (pinned dynamically to bottom of card, auto-scrolls if long) -->
         <Group id="notesGroup" translation="[18, 354]" visible="false">
             <Rectangle id="notesBg" width="556" height="46" color="0x3B1D06FF" />
             <Rectangle id="notesAccent" width="6" height="46" color="0xF59E0BFF" />
-            <Label
+            <ScrollingLabel
                 id="notesLabel"
-                translation="[18, 4]"
-                width="530"
-                height="38"
+                translation="[18, 6]"
+                maxWidth="530"
+                height="36"
                 font="font:SmallestBoldSystemFont"
                 color="0xFEF3C7FF"
                 vertAlign="center"
-                ellipsizeOnTruncation="true" />
+                scrollSpeed="65"
+                repeatCount="0" />
         </Group>
     </children>
 </component>

@@ -11,6 +11,8 @@ sub init()
     m.rotateIndex = 0
     m.pageIndex = 0
     m.paused = false
+    m.focusedPullId = ""
+    m.pullFocusIds = []
     m.boardData = invalid
     m.fetchTask = invalid
 
@@ -34,6 +36,7 @@ sub init()
     m.statusDot = m.top.findNode("statusDot")
     m.footerLeftLabel = m.top.findNode("footerLeftLabel")
     m.footerCenterLabel = m.top.findNode("footerCenterLabel")
+    m.footerRightLabel = m.top.findNode("footerRightLabel")
 
     m.cards = [
         m.top.findNode("card0"),
@@ -65,6 +68,11 @@ sub init()
     end for
     m.deptList.content = content
     m.deptList.observeField("itemSelected", "onDeptSelected")
+
+    ' Full-Screen Pull Focus Overlay (Up / Down on Roku remote)
+    m.pullFocusOverlay = m.top.findNode("pullFocusOverlay")
+    m.pullFocusList = m.top.findNode("pullFocusList")
+    m.pullFocusList.observeField("itemSelected", "onPullFocusSelected")
 
     ' Timers
     m.pollTimer = m.top.findNode("pollTimer")
@@ -124,7 +132,7 @@ sub onPollTimer()
 end sub
 
 sub onPageTimer()
-    if m.paused or m.deptOverlay.visible or m.top.dialog <> invalid then return
+    if m.paused or m.focusedPullId <> "" or m.deptOverlay.visible or m.pullFocusOverlay.visible or m.top.dialog <> invalid then return
     if m.boardData = invalid then return
 
     pulls = m.boardData.pulls
@@ -226,14 +234,44 @@ sub renderBoard()
     pulls = d.pulls
     if pulls = invalid then pulls = []
 
+    ' Check if user focused a specific pull sheet full-screen
+    focusedPull = invalid
+    if m.focusedPullId <> ""
+        for each p in pulls
+            if p.id = m.focusedPullId
+                focusedPull = p
+                exit for
+            end if
+        end for
+        if focusedPull = invalid
+            m.focusedPullId = ""
+        end if
+    end if
+
     if pulls.Count() = 0
         hideAllCards()
         m.emptyStateGroup.visible = true
         m.emptyTitleLabel.text = "All Clear — No Active Pulls"
         m.emptyBodyLabel.text = "No open pull sheets for " + d.departmentName + "." + Chr(10) + "Add pulls from the Floor Manager or paste from Google Keep and they will appear here automatically."
         m.footerCenterLabel.text = "0 Active Pulls"
+        m.footerRightLabel.text = "[OK] Dept   [^ v] Focus Pull   [< >] Page   [*] Server"
+    else if focusedPull <> invalid
+        m.emptyStateGroup.visible = false
+        showDept = (d.showDepartmentBadge = true)
+        m.cards[0].translation = [48, 156]
+        m.cards[0].cardWidth = 1824
+        m.cards[0].cardHeight = 810
+        m.cards[0].showDepartment = showDept
+        m.cards[0].cardData = focusedPull
+        m.cards[0].visible = true
+        for i = 1 to 5
+            m.cards[i].visible = false
+        end for
+        m.footerCenterLabel.text = "FULL SCREEN"
+        m.footerRightLabel.text = "[Back] All Pulls   [< >] Next Pull   [^ v] Pick Pull   [OK] Dept"
     else
         m.emptyStateGroup.visible = false
+        m.footerRightLabel.text = "[OK] Dept   [^ v] Focus Pull   [< >] Page   [*] Server"
         totalPages = Int((pulls.Count() + 5) / 6)
         if totalPages < 1 then totalPages = 1
         if m.pageIndex >= totalPages then m.pageIndex = 0
@@ -327,6 +365,7 @@ sub onDeptSelected()
     opt = m.deptOptions[idx]
     m.department = opt.id
     m.rotateMode = opt.rotate
+    m.focusedPullId = ""
     m.pageIndex = 0
     m.rotateIndex = 0
 
@@ -341,8 +380,57 @@ sub onDeptSelected()
     fetchBoardNow()
 end sub
 
+sub openPullFocusPicker()
+    if m.boardData = invalid or m.boardData.pulls = invalid or m.boardData.pulls.Count() = 0
+        openDepartmentPicker()
+        return
+    end if
+
+    pulls = m.boardData.pulls
+    m.pullFocusIds = [""]
+    content = CreateObject("roSGNode", "ContentNode")
+
+    allItem = content.createChild("ContentNode")
+    allItem.title = "Show All Pulls (" + Str(pulls.Count()).Trim() + " active)"
+
+    selectedIdx = 0
+    for i = 0 to pulls.Count() - 1
+        p = pulls[i]
+        m.pullFocusIds.Push(p.id)
+        row = content.createChild("ContentNode")
+        prefix = Str(i + 1).Trim() + ". "
+        suffix = ""
+        if p.progressLabel <> invalid and p.progressLabel <> ""
+            suffix = "  (" + p.progressLabel + ")"
+        end if
+        row.title = prefix + p.jobName + suffix
+        if p.id = m.focusedPullId
+            selectedIdx = i + 1
+        end if
+    end for
+
+    m.pullFocusList.content = content
+    m.pullFocusOverlay.visible = true
+    m.pullFocusList.jumpToItem = selectedIdx
+    m.pullFocusList.setFocus(true)
+end sub
+
+sub closePullFocusPicker()
+    m.pullFocusOverlay.visible = false
+    m.top.setFocus(true)
+end sub
+
+sub onPullFocusSelected()
+    idx = m.pullFocusList.itemSelected
+    if idx < 0 or idx >= m.pullFocusIds.Count() then return
+    m.focusedPullId = m.pullFocusIds[idx]
+    closePullFocusPicker()
+    renderBoard()
+end sub
+
 sub openServerUrlDialog()
     closeDepartmentPicker()
+    closePullFocusPicker()
     dlg = CreateObject("roSGNode", "KeyboardDialog")
     dlg.title = "Pull Board Server URL"
     dlg.message = ["Enter the LAN address shown when you run 'npm start' (e.g. http://192.168.1.50:3000)"]
@@ -387,33 +475,77 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
         return false
     end if
 
-    if key = "OK" or key = "up" or key = "down"
+    if m.pullFocusOverlay.visible
+        if key = "back"
+            closePullFocusPicker()
+            return true
+        else if key = "options"
+            openServerUrlDialog()
+            return true
+        end if
+        return false
+    end if
+
+    if key = "back" and m.focusedPullId <> ""
+        m.focusedPullId = ""
+        renderBoard()
+        return true
+    else if key = "OK"
         openDepartmentPicker()
+        return true
+    else if key = "up" or key = "down"
+        openPullFocusPicker()
         return true
     else if key = "options"
         openServerUrlDialog()
         return true
     else if key = "right"
-        if m.boardData <> invalid and m.boardData.pulls <> invalid
-            totalPages = Int((m.boardData.pulls.Count() + 5) / 6)
-            if totalPages > 1
-                m.pageIndex = (m.pageIndex + 1) mod totalPages
+        if m.boardData <> invalid and m.boardData.pulls <> invalid and m.boardData.pulls.Count() > 0
+            pulls = m.boardData.pulls
+            if m.focusedPullId <> ""
+                curIdx = 0
+                for i = 0 to pulls.Count() - 1
+                    if pulls[i].id = m.focusedPullId
+                        curIdx = i
+                        exit for
+                    end if
+                end for
+                m.focusedPullId = pulls[(curIdx + 1) mod pulls.Count()].id
                 renderBoard()
-            else if m.rotateMode
-                m.rotateIndex = (m.rotateIndex + 1) mod m.rotateOrder.Count()
-                fetchBoardNow()
+            else
+                totalPages = Int((pulls.Count() + 5) / 6)
+                if totalPages > 1
+                    m.pageIndex = (m.pageIndex + 1) mod totalPages
+                    renderBoard()
+                else if m.rotateMode
+                    m.rotateIndex = (m.rotateIndex + 1) mod m.rotateOrder.Count()
+                    fetchBoardNow()
+                end if
             end if
         end if
         return true
     else if key = "left"
-        if m.boardData <> invalid and m.boardData.pulls <> invalid
-            totalPages = Int((m.boardData.pulls.Count() + 5) / 6)
-            if totalPages > 1
-                m.pageIndex = (m.pageIndex - 1 + totalPages) mod totalPages
+        if m.boardData <> invalid and m.boardData.pulls <> invalid and m.boardData.pulls.Count() > 0
+            pulls = m.boardData.pulls
+            if m.focusedPullId <> ""
+                curIdx = 0
+                for i = 0 to pulls.Count() - 1
+                    if pulls[i].id = m.focusedPullId
+                        curIdx = i
+                        exit for
+                    end if
+                end for
+                m.focusedPullId = pulls[(curIdx - 1 + pulls.Count()) mod pulls.Count()].id
                 renderBoard()
-            else if m.rotateMode
-                m.rotateIndex = (m.rotateIndex - 1 + m.rotateOrder.Count()) mod m.rotateOrder.Count()
-                fetchBoardNow()
+            else
+                totalPages = Int((pulls.Count() + 5) / 6)
+                if totalPages > 1
+                    m.pageIndex = (m.pageIndex - 1 + totalPages) mod totalPages
+                    renderBoard()
+                else if m.rotateMode
+                    m.rotateIndex = (m.rotateIndex - 1 + m.rotateOrder.Count()) mod m.rotateOrder.Count()
+                    fetchBoardNow()
+                end if
             end if
         end if
         return true

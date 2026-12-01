@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, CheckCircle2, Clock, StickyNote, Truck, User } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, Clock, Maximize2, Minimize2, StickyNote, Truck, User } from 'lucide-react';
 import { DEPARTMENT_MAP, STATUS_MAP } from '../../shared/departments';
 import type { BoardSettings, PullSheet } from '../../shared/types';
 import { getLoadOutTiming } from '../utils/time';
@@ -11,6 +11,8 @@ interface TvPullCardProps {
   touchCheckoff: boolean;
   onToggleItem?: (sheetId: string, itemId: string) => void;
   layoutMode?: 'full' | 'tall' | 'grid';
+  isFocused?: boolean;
+  onToggleFocus?: (sheetId: string) => void;
 }
 
 export function TvPullCard({
@@ -21,6 +23,8 @@ export function TvPullCard({
   touchCheckoff,
   onToggleItem,
   layoutMode = 'grid',
+  isFocused = false,
+  onToggleFocus,
 }: TvPullCardProps) {
   const dept = DEPARTMENT_MAP[pull.department];
   const status = STATUS_MAP[pull.status];
@@ -120,13 +124,29 @@ export function TvPullCard({
             </h2>
           </div>
 
-          {/* Stage Pill */}
-          <span
-            className={`shrink-0 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-extrabold tracking-wider ${status.pillClass}`}
-          >
-            <span className={`h-2 w-2 rounded-full ${status.dotClass}`} />
-            {status.shortLabel}
-          </span>
+          {/* Stage Pill & Optional Full-Screen Focus Toggle */}
+          <div className="shrink-0 flex items-center gap-2">
+            {onToggleFocus && (
+              <button
+                type="button"
+                onClick={() => onToggleFocus(pull.id)}
+                className="rounded-lg border border-slate-700 bg-slate-800/80 hover:bg-slate-700 p-1.5 text-slate-300 hover:text-white transition-colors"
+                title={isFocused ? 'Return to all pull sheets' : 'Expand this pull sheet full-screen'}
+              >
+                {isFocused ? (
+                  <Minimize2 className="h-3.5 w-3.5" />
+                ) : (
+                  <Maximize2 className="h-3.5 w-3.5" />
+                )}
+              </button>
+            )}
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-extrabold tracking-wider ${status.pillClass}`}
+            >
+              <span className={`h-2 w-2 rounded-full ${status.dotClass}`} />
+              {status.shortLabel}
+            </span>
+          </div>
         </div>
 
         {/* Schedule & Logistics Strip */}
@@ -251,9 +271,9 @@ export function TvPullCard({
 
       {/* Warehouse Notes Callout */}
       {pull.notes && (
-        <div className="mx-4 mb-4 rounded-xl border border-amber-400/35 bg-amber-500/12 px-3 py-2 flex items-start gap-2">
+        <div className="mx-4 mb-4 rounded-xl border border-amber-400/35 bg-amber-500/12 px-3 py-2.5 flex items-start gap-2">
           <StickyNote className="h-4 w-4 text-amber-300 shrink-0 mt-0.5" />
-          <p className="text-xs xl:text-sm font-semibold text-amber-100 leading-snug line-clamp-2">
+          <p className="text-xs xl:text-base font-semibold text-amber-100 leading-snug">
             {pull.notes}
           </p>
         </div>

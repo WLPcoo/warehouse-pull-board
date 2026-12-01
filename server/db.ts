@@ -70,6 +70,7 @@ db.exec(`
 
 export interface StoredSettings {
   warehouseName: string;
+  timeZone: string;
   tvPageIntervalSeconds: number;
   tvRotateIntervalSeconds: number;
   hideLoadedAfterHours: number;
@@ -84,6 +85,7 @@ const DEFAULT_KEYWORDS = Object.fromEntries(
 
 const DEFAULT_SETTINGS: StoredSettings = {
   warehouseName: 'MAIN WAREHOUSE',
+  timeZone: process.env.TZ || 'America/New_York',
   tvPageIntervalSeconds: 18,
   tvRotateIntervalSeconds: 20,
   hideLoadedAfterHours: 12,
@@ -134,6 +136,7 @@ export function getPublicSettings(): BoardSettings {
   const { apiToken: _hidden, ...rentmanPublic } = stored.rentman;
   return {
     warehouseName: stored.warehouseName,
+    timeZone: stored.timeZone || 'America/New_York',
     tvPageIntervalSeconds: stored.tvPageIntervalSeconds,
     tvRotateIntervalSeconds: stored.tvRotateIntervalSeconds,
     hideLoadedAfterHours: stored.hideLoadedAfterHours,

@@ -35,6 +35,7 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const [tab, setTab] = useState<'tv' | 'routing' | 'rentman' | 'data'>('tv');
   const [warehouseName, setWarehouseName] = useState(settings.warehouseName);
+  const [timeZone, setTimeZone] = useState(settings.timeZone || 'America/New_York');
   const [tvFontScale, setTvFontScale] = useState(settings.tvFontScale);
   const [tvPageInterval, setTvPageInterval] = useState(settings.tvPageIntervalSeconds);
   const [tvRotateInterval, setTvRotateInterval] = useState(settings.tvRotateIntervalSeconds);
@@ -63,6 +64,7 @@ export function SettingsModal({
     try {
       await onUpdateSettings({
         warehouseName: warehouseName.trim() || 'MAIN WAREHOUSE',
+        timeZone,
         tvFontScale,
         tvPageIntervalSeconds: Math.max(5, Number(tvPageInterval) || 18),
         tvRotateIntervalSeconds: Math.max(5, Number(tvRotateInterval) || 20),
@@ -233,15 +235,35 @@ export function SettingsModal({
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {tab === 'tv' && (
             <>
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
-                  Warehouse Header Label
-                </label>
-                <input
-                  value={warehouseName}
-                  onChange={(e) => setWarehouseName(e.target.value)}
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white focus:border-sky-500 focus:outline-none"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
+                    Warehouse Header Label
+                  </label>
+                  <input
+                    value={warehouseName}
+                    onChange={(e) => setWarehouseName(e.target.value)}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white focus:border-sky-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
+                    Warehouse Timezone (TV Clocks)
+                  </label>
+                  <select
+                    value={timeZone}
+                    onChange={(e) => setTimeZone(e.target.value)}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white focus:border-sky-500 focus:outline-none"
+                  >
+                    <option value="America/New_York">Eastern (ET)</option>
+                    <option value="America/Chicago">Central (CT)</option>
+                    <option value="America/Denver">Mountain (MT)</option>
+                    <option value="America/Phoenix">Arizona (MST)</option>
+                    <option value="America/Los_Angeles">Pacific (PT)</option>
+                    <option value="America/Anchorage">Alaska (AKT)</option>
+                    <option value="Pacific/Honolulu">Hawaii (HT)</option>
+                  </select>
+                </div>
               </div>
 
               <div>
