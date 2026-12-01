@@ -2,5 +2,5 @@
 ' Press * (Options) on the Roku remote anytime to edit this URL on the TV.
 
 function GetDefaultServerUrl() as String
-    return "https://cliff-bufing-les-concentrate.trycloudflare.com"
+    return "https://warehouse-pull-board-production-26266c52.up.railway.app"
 end function
