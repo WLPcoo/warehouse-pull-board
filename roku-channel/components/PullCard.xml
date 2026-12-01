@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="PullCard" extends="Group">
+    <interface>
+        <field id="cardWidth" type="integer" value="592" onChange="onLayoutChanged" />
+        <field id="cardHeight" type="integer" value="414" onChange="onLayoutChanged" />
+        <field id="showDepartment" type="boolean" value="false" />
+        <field id="cardData" type="assocarray" onChange="onCardDataChanged" />
+    </interface>
+
+    <script type="text/brightscript" uri="pkg:/components/PullCard.brs" />
+
+    <children>
+        <!-- Card Frame / Background -->
+        <Rectangle id="cardBorder" width="592" height="414" color="0x334155FF" />
+        <Rectangle id="cardBg" translation="[2, 2]" width="588" height="410" color="0x0F172AFF" />
+
+        <!-- Top Department / Urgency Color Strip -->
+        <Rectangle id="topStrip" translation="[2, 2]" width="588" height="8" color="0x38BDF8FF" />
+
+        <!-- Meta Row: Dept / Job # / Urgent + Status Pill -->
+        <Label
+            id="metaLabel"
+            translation="[18, 16]"
+            width="390"
+            height="28"
+            font="font:SmallestBoldSystemFont"
+            color="0x94A3B8FF"
+            vertAlign="center"
+            ellipsizeOnTruncation="true" />
+
+        <Rectangle id="statusPill" translation="[420, 15]" width="154" height="30" color="0x334155FF" />
+        <Label
+            id="statusLabel"
+            translation="[420, 15]"
+            width="154"
+            height="30"
+            font="font:SmallestBoldSystemFont"
+            color="0xF8FAFCFF"
+            horizAlign="center"
+            vertAlign="center" />
+
+        <!-- Job Name -->
+        <Label
+            id="jobNameLabel"
+            translation="[18, 48]"
+            width="556"
+            height="42"
+            font="font:MediumBoldSystemFont"
+            color="0xFFFFFFFF"
+            vertAlign="center"
+            ellipsizeOnTruncation="true" />
+
+        <!-- Schedule Row: Countdown Badge + Date/Time -->
+        <Rectangle id="countdownBg" translation="[18, 94]" width="190" height="32" color="0x1E293BFF" />
+        <Label
+            id="countdownLabel"
+            translation="[18, 94]"
+            width="190"
+            height="32"
+            font="font:SmallestBoldSystemFont"
+            color="0xE2E8F0FF"
+            horizAlign="center"
+            vertAlign="center" />
+
+        <Label
+            id="dateTimeLabel"
+            translation="[220, 94]"
+            width="354"
+            height="32"
+            font="font:SmallBoldSystemFont"
+            color="0xCBD5E1FF"
+            vertAlign="center"
+            ellipsizeOnTruncation="true" />
+
+        <!-- Dock Bay & Lead Tech -->
+        <Label
+            id="logisticsLabel"
+            translation="[18, 130]"
+            width="556"
+            height="26"
+            font="font:SmallestBoldSystemFont"
+            color="0x94A3B8FF"
+            vertAlign="center"
+            ellipsizeOnTruncation="true" />
+
+        <!-- Progress Bar -->
+        <Rectangle id="progressTrack" translation="[18, 166]" width="370" height="12" color="0x1E293BFF" />
+        <Rectangle id="progressFill" translation="[18, 166]" width="0" height="12" color="0x38BDF8FF" />
+        <Label
+            id="progressLabel"
+            translation="[396, 158]"
+            width="178"
+            height="28"
+            font="font:SmallestBoldSystemFont"
+            color="0xE2E8F0FF"
+            horizAlign="right"
+            vertAlign="center" />
+
+        <!-- Divider -->
+        <Rectangle id="dividerLine" translation="[18, 188]" width="556" height="1" color="0x1E293BFF" />
+
+        <!-- Dynamically sized checklist items container -->
+        <Group id="itemsContainer" />
+
+        <!-- Overflow label if more items remain -->
+        <Label
+            id="moreItemsLabel"
+            translation="[18, 328]"
+            width="556"
+            height="28"
+            font="font:SmallestBoldSystemFont"
+            color="0x94A3B8FF"
+            vertAlign="center"
+            visible="false" />
+
+        <!-- Warehouse Notes Box (pinned dynamically to bottom of card) -->
+        <Group id="notesGroup" translation="[18, 354]" visible="false">
+            <Rectangle id="notesBg" width="556" height="46" color="0x3B1D06FF" />
+            <Rectangle id="notesAccent" width="6" height="46" color="0xF59E0BFF" />
+            <Label
+                id="notesLabel"
+                translation="[18, 4]"
+                width="530"
+                height="38"
+                font="font:SmallestBoldSystemFont"
+                color="0xFEF3C7FF"
+                vertAlign="center"
+                ellipsizeOnTruncation="true" />
+        </Group>
+    </children>
+</component>

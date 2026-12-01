@@ -1,0 +1,227 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="PullBoardScene" extends="Scene">
+    <script type="text/brightscript" uri="pkg:/source/config.brs" />
+    <script type="text/brightscript" uri="pkg:/components/PullBoardScene.brs" />
+
+    <children>
+        <!-- Fullscreen Dark Warehouse Background -->
+        <Rectangle width="1920" height="1080" color="0x020617FF" />
+
+        <!-- Top Broadcast Header -->
+        <Rectangle id="headerBg" width="1920" height="136" color="0x0B1325FF" />
+        <Rectangle id="headerAccent" width="1920" height="6" color="0x38BDF8FF" />
+        <Rectangle translation="[0, 136]" width="1920" height="2" color="0x1E293BFF" />
+
+        <!-- Left Header: Warehouse Name + Department Title -->
+        <Label
+            id="warehouseLabel"
+            translation="[48, 22]"
+            width="680"
+            height="28"
+            text="MAIN WAREHOUSE"
+            font="font:SmallestBoldSystemFont"
+            color="0x94A3B8FF" />
+
+        <Label
+            id="boardTitleLabel"
+            translation="[48, 52]"
+            width="690"
+            height="64"
+            text="Warehouse Pull Board"
+            font="font:LargeBoldSystemFont"
+            color="0xFFFFFFFF"
+            ellipsizeOnTruncation="true" />
+
+        <!-- Center-Right KPI Stage Boxes -->
+        <Group id="kpiGroup" translation="[760, 26]">
+            <!-- Overdue Box -->
+            <Group id="overdueBox" translation="[0, 0]" visible="false">
+                <Rectangle width="144" height="84" color="0x4C0519FF" />
+                <Rectangle width="144" height="4" color="0xF43F5EFF" />
+                <Label id="kpiOverdue" translation="[0, 10]" width="144" height="44" text="0" font="font:MediumBoldSystemFont" color="0xFDA4AFFF" horizAlign="center" />
+                <Label translation="[0, 56]" width="144" height="22" text="OVERDUE" font="font:SmallestBoldSystemFont" color="0xFB7185FF" horizAlign="center" />
+            </Group>
+
+            <!-- To Pull Box -->
+            <Group translation="[160, 0]">
+                <Rectangle width="144" height="84" color="0x0F172AFF" />
+                <Rectangle width="144" height="4" color="0x64748BFF" />
+                <Label id="kpiToPull" translation="[0, 10]" width="144" height="44" text="0" font="font:MediumBoldSystemFont" color="0xE2E8F0FF" horizAlign="center" />
+                <Label translation="[0, 56]" width="144" height="22" text="TO PULL" font="font:SmallestBoldSystemFont" color="0x94A3B8FF" horizAlign="center" />
+            </Group>
+
+            <!-- Pulling Box -->
+            <Group translation="[320, 0]">
+                <Rectangle width="144" height="84" color="0x0C2D48FF" />
+                <Rectangle width="144" height="4" color="0x38BDF8FF" />
+                <Label id="kpiPulling" translation="[0, 10]" width="144" height="44" text="0" font="font:MediumBoldSystemFont" color="0xBAE6FDFF" horizAlign="center" />
+                <Label translation="[0, 56]" width="144" height="22" text="PULLING" font="font:SmallestBoldSystemFont" color="0x38BDF8FF" horizAlign="center" />
+            </Group>
+
+            <!-- Prepped Box -->
+            <Group translation="[480, 0]">
+                <Rectangle width="144" height="84" color="0x062E22FF" />
+                <Rectangle width="144" height="4" color="0x10B981FF" />
+                <Label id="kpiPrepped" translation="[0, 10]" width="144" height="44" text="0" font="font:MediumBoldSystemFont" color="0xA7F3D0FF" horizAlign="center" />
+                <Label translation="[0, 56]" width="144" height="22" text="PREPPED" font="font:SmallestBoldSystemFont" color="0x34D399FF" horizAlign="center" />
+            </Group>
+        </Group>
+
+        <!-- Right Header: Clock & Date -->
+        <Label
+            id="clockTimeLabel"
+            translation="[1360, 28]"
+            width="316"
+            height="54"
+            text="--:--"
+            font="font:LargeBoldSystemFont"
+            color="0xFFFFFFFF"
+            horizAlign="right" />
+
+        <Label
+            id="clockDateLabel"
+            translation="[1360, 86]"
+            width="316"
+            height="30"
+            text="Connecting..."
+            font="font:SmallestBoldSystemFont"
+            color="0x94A3B8FF"
+            horizAlign="right" />
+
+        <!-- Scannable Department Phone QR Code -->
+        <Group id="qrGroup" translation="[1694, 10]" visible="false">
+            <Rectangle width="100" height="100" translation="[48, 0]" color="0xFFFFFFFF" />
+            <Poster
+                id="qrPoster"
+                translation="[52, 4]"
+                width="92"
+                height="92"
+                loadDisplayMode="scaleToFit" />
+            <Label
+                translation="[0, 102]"
+                width="196"
+                height="24"
+                text="SCAN TO PULL"
+                font="font:SmallestBoldSystemFont"
+                color="0xE2E8F0FF"
+                horizAlign="center" />
+        </Group>
+
+        <!-- 3x2 Pull Cards Grid (1920x1080 safe margins) -->
+        <Group id="cardsGrid">
+            <PullCard id="card0" translation="[48, 156]" visible="false" />
+            <PullCard id="card1" translation="[664, 156]" visible="false" />
+            <PullCard id="card2" translation="[1280, 156]" visible="false" />
+            <PullCard id="card3" translation="[48, 594]" visible="false" />
+            <PullCard id="card4" translation="[664, 594]" visible="false" />
+            <PullCard id="card5" translation="[1280, 594]" visible="false" />
+        </Group>
+
+        <!-- Empty / Status State Banner -->
+        <Group id="emptyStateGroup" translation="[410, 390]" visible="false">
+            <Rectangle width="1100" height="260" color="0x0F172AFF" />
+            <Rectangle width="1100" height="6" color="0x38BDF8FF" />
+            <Label
+                id="emptyTitleLabel"
+                translation="[40, 48]"
+                width="1020"
+                height="56"
+                text="All Clear — No Active Pulls"
+                font="font:LargeBoldSystemFont"
+                color="0xFFFFFFFF"
+                horizAlign="center" />
+            <Label
+                id="emptyBodyLabel"
+                translation="[60, 118]"
+                width="980"
+                height="110"
+                text="New pull sheets added in the Floor Manager or pasted from Google Keep will appear here automatically."
+                font="font:SmallSystemFont"
+                color="0x94A3B8FF"
+                horizAlign="center"
+                wrap="true" />
+        </Group>
+
+        <!-- Footer Bar -->
+        <Rectangle translation="[0, 1026]" width="1920" height="54" color="0x090F1EFF" />
+        <Rectangle translation="[0, 1026]" width="1920" height="2" color="0x1E293BFF" />
+
+        <Rectangle id="statusDot" translation="[48, 1046]" width="14" height="14" color="0xF59E0BFF" />
+        <Label
+            id="footerLeftLabel"
+            translation="[74, 1036]"
+            width="780"
+            height="34"
+            text="Connecting to Pull Board server..."
+            font="font:SmallestBoldSystemFont"
+            color="0xCBD5E1FF"
+            vertAlign="center" />
+
+        <Label
+            id="footerCenterLabel"
+            translation="[860, 1036]"
+            width="240"
+            height="34"
+            text="Page 1 / 1"
+            font="font:SmallestBoldSystemFont"
+            color="0xFFFFFFFF"
+            horizAlign="center"
+            vertAlign="center" />
+
+        <Label
+            id="footerRightLabel"
+            translation="[1110, 1036]"
+            width="762"
+            height="34"
+            text="[OK] Department   [&lt; &gt;] Page   [*] Server URL   [Play] Refresh"
+            font="font:SmallestSystemFont"
+            color="0x94A3B8FF"
+            horizAlign="right"
+            vertAlign="center" />
+
+        <!-- Department Picker Overlay (Press OK on Roku Remote) -->
+        <Group id="deptOverlay" visible="false">
+            <Rectangle width="1920" height="1080" color="0x020617D9" />
+            <Rectangle translation="[610, 150]" width="700" height="780" color="0x0F172AFF" />
+            <Rectangle translation="[610, 150]" width="700" height="8" color="0x38BDF8FF" />
+            <Label
+                translation="[650, 180]"
+                width="620"
+                height="48"
+                text="Select TV Department"
+                font="font:MediumBoldSystemFont"
+                color="0xFFFFFFFF" />
+            <Label
+                translation="[650, 232]"
+                width="620"
+                height="32"
+                text="Saved automatically for this Roku TV"
+                font="font:SmallestSystemFont"
+                color="0x94A3B8FF" />
+
+            <LabelList
+                id="deptList"
+                translation="[650, 286]"
+                itemSize="[620, 68]"
+                numRows="8"
+                color="0xE2E8F0FF"
+                focusedColor="0x020617FF"
+                focusBitmapBlendColor="0x38BDF8FF"
+                font="font:SmallBoldSystemFont"
+                focusedFont="font:SmallBoldSystemFont" />
+
+            <Label
+                translation="[650, 864]"
+                width="620"
+                height="36"
+                text="[OK] Select    [Back] Cancel    [*] Change Server URL"
+                font="font:SmallestSystemFont"
+                color="0x94A3B8FF"
+                horizAlign="center" />
+        </Group>
+
+        <!-- Timers -->
+        <Timer id="pollTimer" repeat="true" duration="5" />
+        <Timer id="pageTimer" repeat="true" duration="18" />
+    </children>
+</component>

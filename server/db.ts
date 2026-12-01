@@ -1,0 +1,691 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { DEPARTMENTS } from '../shared/departments.ts';
+import type {
+  BoardSettings,
+  CreatePullSheetInput,
+  DepartmentId,
+  PullItem,
+  PullPriority,
+  PullSheet,
+  PullSource,
+  PullStatus,
+  RentmanSettings,
+  UpdatePullSheetInput,
+} from '../shared/types.ts';
+
+const DATA_DIR = process.env.DATA_DIR
+  ? path.resolve(process.env.DATA_DIR)
+  : path.resolve(process.cwd(), 'data');
+const DB_PATH = path.join(DATA_DIR, 'pullboard.db');
+
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+const db = new DatabaseSync(DB_PATH);
+db.exec('PRAGMA journal_mode = WAL;');
+db.exec('PRAGMA foreign_keys = ON;');
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS pull_sheets (
+    id TEXT PRIMARY KEY,
+    job_name TEXT NOT NULL,
+    job_number TEXT NOT NULL DEFAULT '',
+    client_name TEXT DEFAULT '',
+    department TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'to_pull',
+    priority TEXT NOT NULL DEFAULT 'normal',
+    load_out_at TEXT NOT NULL,
+    dock_bay TEXT DEFAULT '',
+    assigned_to TEXT DEFAULT '',
+    notes TEXT DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'manual',
+    external_id TEXT DEFAULT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    loaded_at TEXT DEFAULT NULL
+  );
+
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_pull_sheets_external
+    ON pull_sheets(source, external_id)
+    WHERE external_id IS NOT NULL;
+
+  CREATE TABLE IF NOT EXISTS pull_items (
+    id TEXT PRIMARY KEY,
+    pull_sheet_id TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    name TEXT NOT NULL,
+    quantity INTEGER NOT NULL DEFAULT 1,
+    pulled INTEGER NOT NULL DEFAULT 0,
+    notes TEXT DEFAULT '',
+    FOREIGN KEY (pull_sheet_id) REFERENCES pull_sheets(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value_json TEXT NOT NULL
+  );
+`);
+
+export interface StoredSettings {
+  warehouseName: string;
+  tvPageIntervalSeconds: number;
+  tvRotateIntervalSeconds: number;
+  hideLoadedAfterHours: number;
+  tvFontScale: 'normal' | 'large' | 'xlarge';
+  tvTouchCheckoff: boolean;
+  rentman: RentmanSettings;
+}
+
+const DEFAULT_KEYWORDS = Object.fromEntries(
+  DEPARTMENTS.map((d) => [d.id, d.defaultKeywords])
+) as Record<DepartmentId, string[]>;
+
+const DEFAULT_SETTINGS: StoredSettings = {
+  warehouseName: 'MAIN WAREHOUSE',
+  tvPageIntervalSeconds: 18,
+  tvRotateIntervalSeconds: 20,
+  hideLoadedAfterHours: 12,
+  tvFontScale: 'normal',
+  tvTouchCheckoff: false,
+  rentman: {
+    enabled: false,
+    apiToken: process.env.RENTMAN_API_TOKEN || '',
+    lastSyncedAt: null,
+    lastSyncError: null,
+    autoSyncMinutes: 5,
+    departmentKeywords: DEFAULT_KEYWORDS,
+  },
+};
+
+export function getStoredSettings(): StoredSettings {
+  const row = db
+    .prepare('SELECT value_json FROM app_settings WHERE key = ?')
+    .get('board_settings') as { value_json: string } | undefined;
+
+  if (!row) {
+    saveStoredSettings(DEFAULT_SETTINGS);
+    return structuredClone(DEFAULT_SETTINGS);
+  }
+
+  try {
+    const parsed = JSON.parse(row.value_json) as Partial<StoredSettings>;
+    return {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      rentman: {
+        ...DEFAULT_SETTINGS.rentman,
+        ...(parsed.rentman || {}),
+        departmentKeywords: {
+          ...DEFAULT_KEYWORDS,
+          ...(parsed.rentman?.departmentKeywords || {}),
+        },
+      },
+    };
+  } catch {
+    return structuredClone(DEFAULT_SETTINGS);
+  }
+}
+
+export function getPublicSettings(): BoardSettings {
+  const stored = getStoredSettings();
+  const effectiveToken = stored.rentman.apiToken || process.env.RENTMAN_API_TOKEN || '';
+  const { apiToken: _hidden, ...rentmanPublic } = stored.rentman;
+  return {
+    warehouseName: stored.warehouseName,
+    tvPageIntervalSeconds: stored.tvPageIntervalSeconds,
+    tvRotateIntervalSeconds: stored.tvRotateIntervalSeconds,
+    hideLoadedAfterHours: stored.hideLoadedAfterHours,
+    tvFontScale: stored.tvFontScale,
+    tvTouchCheckoff: stored.tvTouchCheckoff,
+    rentman: {
+      ...rentmanPublic,
+      hasToken: Boolean(effectiveToken),
+    },
+  };
+}
+
+export function saveStoredSettings(next: StoredSettings): StoredSettings {
+  db.prepare(
+    `INSERT INTO app_settings (key, value_json) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`
+  ).run('board_settings', JSON.stringify(next));
+  return next;
+}
+
+export function updateSettings(
+  patch: Partial<Omit<StoredSettings, 'rentman'>> & {
+    rentman?: Partial<RentmanSettings>;
+  }
+): BoardSettings {
+  const current = getStoredSettings();
+  const merged: StoredSettings = {
+    ...current,
+    ...patch,
+    rentman: {
+      ...current.rentman,
+      ...(patch.rentman || {}),
+      // Only overwrite apiToken if explicitly supplied as non-undefined
+      apiToken:
+        patch.rentman && patch.rentman.apiToken !== undefined
+          ? patch.rentman.apiToken
+          : current.rentman.apiToken,
+      departmentKeywords: {
+        ...current.rentman.departmentKeywords,
+        ...(patch.rentman?.departmentKeywords || {}),
+      },
+    },
+  };
+  saveStoredSettings(merged);
+  return getPublicSettings();
+}
+
+interface PullRow {
+  id: string;
+  job_name: string;
+  job_number: string;
+  client_name: string;
+  department: DepartmentId;
+  status: PullStatus;
+  priority: PullPriority;
+  load_out_at: string;
+  dock_bay: string;
+  assigned_to: string;
+  notes: string;
+  source: PullSource;
+  external_id: string | null;
+  created_at: string;
+  updated_at: string;
+  loaded_at: string | null;
+}
+
+interface ItemRow {
+  id: string;
+  pull_sheet_id: string;
+  sort_order: number;
+  name: string;
+  quantity: number;
+  pulled: number;
+  notes: string;
+}
+
+function hydratePulls(rows: PullRow[]): PullSheet[] {
+  if (rows.length === 0) return [];
+  const itemRows = db
+    .prepare('SELECT * FROM pull_items ORDER BY sort_order ASC')
+    .all() as unknown as ItemRow[];
+
+  const itemsBySheet = new Map<string, PullItem[]>();
+  for (const r of itemRows) {
+    const list = itemsBySheet.get(r.pull_sheet_id) || [];
+    list.push({
+      id: r.id,
+      name: r.name,
+      quantity: r.quantity,
+      pulled: Boolean(r.pulled),
+      notes: r.notes || undefined,
+    });
+    itemsBySheet.set(r.pull_sheet_id, list);
+  }
+
+  return rows.map((row) => ({
+    id: row.id,
+    jobName: row.job_name,
+    jobNumber: row.job_number,
+    clientName: row.client_name || undefined,
+    department: row.department,
+    status: row.status,
+    priority: row.priority,
+    loadOutAt: row.load_out_at,
+    dockBay: row.dock_bay || undefined,
+    assignedTo: row.assigned_to || undefined,
+    notes: row.notes || undefined,
+    source: row.source,
+    externalId: row.external_id || undefined,
+    items: itemsBySheet.get(row.id) || [],
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    loadedAt: row.loaded_at,
+  }));
+}
+
+export function listPullSheets(): PullSheet[] {
+  const rows = db
+    .prepare('SELECT * FROM pull_sheets ORDER BY load_out_at ASC, created_at ASC')
+    .all() as unknown as PullRow[];
+  return hydratePulls(rows);
+}
+
+export function getPullSheet(id: string): PullSheet | null {
+  const row = db
+    .prepare('SELECT * FROM pull_sheets WHERE id = ?')
+    .get(id) as unknown as PullRow | undefined;
+  if (!row) return null;
+  return hydratePulls([row])[0] || null;
+}
+
+export function createPullSheet(input: CreatePullSheetInput): PullSheet {
+  const now = new Date().toISOString();
+  const id = crypto.randomUUID();
+  const status: PullStatus = input.status || 'to_pull';
+  const loadedAt = status === 'loaded' ? now : null;
+
+  db.prepare(
+    `INSERT INTO pull_sheets (
+      id, job_name, job_number, client_name, department, status, priority,
+      load_out_at, dock_bay, assigned_to, notes, source, external_id,
+      created_at, updated_at, loaded_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    id,
+    input.jobName.trim(),
+    (input.jobNumber || '').trim(),
+    (input.clientName || '').trim(),
+    input.department,
+    status,
+    input.priority || 'normal',
+    input.loadOutAt,
+    (input.dockBay || '').trim(),
+    (input.assignedTo || '').trim(),
+    (input.notes || '').trim(),
+    input.source || 'manual',
+    input.externalId || null,
+    now,
+    now,
+    loadedAt
+  );
+
+  const insertItem = db.prepare(
+    `INSERT INTO pull_items (id, pull_sheet_id, sort_order, name, quantity, pulled, notes)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  );
+
+  input.items.forEach((item, idx) => {
+    insertItem.run(
+      item.id || crypto.randomUUID(),
+      id,
+      idx,
+      item.name.trim(),
+      Math.max(1, Math.round(item.quantity || 1)),
+      item.pulled ? 1 : 0,
+      (item.notes || '').trim()
+    );
+  });
+
+  return getPullSheet(id)!;
+}
+
+export function updatePullSheet(id: string, patch: UpdatePullSheetInput): PullSheet | null {
+  const existing = getPullSheet(id);
+  if (!existing) return null;
+
+  const now = new Date().toISOString();
+  const nextStatus = patch.status ?? existing.status;
+  let loadedAt = existing.loadedAt ?? null;
+  if (nextStatus === 'loaded' && existing.status !== 'loaded') {
+    loadedAt = now;
+  } else if (nextStatus !== 'loaded') {
+    loadedAt = null;
+  }
+
+  db.prepare(
+    `UPDATE pull_sheets SET
+      job_name = ?,
+      job_number = ?,
+      client_name = ?,
+      department = ?,
+      status = ?,
+      priority = ?,
+      load_out_at = ?,
+      dock_bay = ?,
+      assigned_to = ?,
+      notes = ?,
+      source = ?,
+      updated_at = ?,
+      loaded_at = ?
+     WHERE id = ?`
+  ).run(
+    (patch.jobName ?? existing.jobName).trim(),
+    (patch.jobNumber ?? existing.jobNumber).trim(),
+    (patch.clientName ?? existing.clientName ?? '').trim(),
+    patch.department ?? existing.department,
+    nextStatus,
+    patch.priority ?? existing.priority,
+    patch.loadOutAt ?? existing.loadOutAt,
+    (patch.dockBay ?? existing.dockBay ?? '').trim(),
+    (patch.assignedTo ?? existing.assignedTo ?? '').trim(),
+    (patch.notes ?? existing.notes ?? '').trim(),
+    patch.source ?? existing.source,
+    now,
+    loadedAt,
+    id
+  );
+
+  if (patch.items) {
+    db.prepare('DELETE FROM pull_items WHERE pull_sheet_id = ?').run(id);
+    const insertItem = db.prepare(
+      `INSERT INTO pull_items (id, pull_sheet_id, sort_order, name, quantity, pulled, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    );
+    patch.items.forEach((item, idx) => {
+      insertItem.run(
+        item.id || crypto.randomUUID(),
+        id,
+        idx,
+        item.name.trim(),
+        Math.max(1, Math.round(item.quantity || 1)),
+        item.pulled ? 1 : 0,
+        (item.notes || '').trim()
+      );
+    });
+  }
+
+  return getPullSheet(id);
+}
+
+export function upsertExternalPullSheet(input: CreatePullSheetInput): PullSheet {
+  if (!input.externalId || !input.source) {
+    return createPullSheet(input);
+  }
+  const existing = db
+    .prepare('SELECT id FROM pull_sheets WHERE source = ? AND external_id = ?')
+    .get(input.source, input.externalId) as { id: string } | undefined;
+
+  if (!existing) {
+    return createPullSheet(input);
+  }
+
+  const current = getPullSheet(existing.id)!;
+  // Preserve local pulled checkboxes by item name when syncing from Rentman
+  const pulledByName = new Map(
+    current.items.map((item) => [item.name.toLowerCase(), item.pulled])
+  );
+  const mergedItems = input.items.map((item) => ({
+    ...item,
+    pulled: item.pulled ?? pulledByName.get(item.name.toLowerCase()) ?? false,
+  }));
+
+  return updatePullSheet(existing.id, {
+    ...input,
+    items: mergedItems,
+  })!;
+}
+
+export function togglePullItem(
+  sheetId: string,
+  itemId: string,
+  forcedState?: boolean
+): PullSheet | null {
+  const sheet = getPullSheet(sheetId);
+  if (!sheet) return null;
+
+  const target = sheet.items.find((i) => i.id === itemId);
+  if (!target) return null;
+
+  const nextPulled = forcedState !== undefined ? forcedState : !target.pulled;
+  const now = new Date().toISOString();
+
+  db.prepare('UPDATE pull_items SET pulled = ? WHERE id = ? AND pull_sheet_id = ?').run(
+    nextPulled ? 1 : 0,
+    itemId,
+    sheetId
+  );
+
+  // Auto-advance from to_pull -> pulling when the first item is checked
+  let nextStatus = sheet.status;
+  if (nextPulled && sheet.status === 'to_pull') {
+    nextStatus = 'pulling';
+  }
+
+  db.prepare('UPDATE pull_sheets SET status = ?, updated_at = ? WHERE id = ?').run(
+    nextStatus,
+    now,
+    sheetId
+  );
+
+  return getPullSheet(sheetId);
+}
+
+export function deletePullSheet(id: string): boolean {
+  const res = db.prepare('DELETE FROM pull_sheets WHERE id = ?').run(id);
+  return res.changes > 0;
+}
+
+export function clearAllPullSheets(): void {
+  db.prepare('DELETE FROM pull_sheets').run();
+}
+
+export function seedDemoDataIfEmpty(): boolean {
+  const countRow = db
+    .prepare('SELECT COUNT(*) as cnt FROM pull_sheets')
+    .get() as { cnt: number };
+
+  const seededFlag = db
+    .prepare('SELECT value_json FROM app_settings WHERE key = ?')
+    .get('demo_seeded') as { value_json: string } | undefined;
+
+  if (countRow.cnt > 0 || seededFlag) {
+    return false;
+  }
+
+  seedDemoData();
+  db.prepare(
+    `INSERT INTO app_settings (key, value_json) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`
+  ).run('demo_seeded', 'true');
+  return true;
+}
+
+export function seedDemoData(): void {
+  const now = Date.now();
+  const hoursFromNow = (h: number) => new Date(now + h * 3600 * 1000).toISOString();
+
+  const demos: CreatePullSheetInput[] = [
+    {
+      jobName: 'Downtown Civic Gala — Main Ballroom',
+      jobNumber: 'JOB-2641',
+      clientName: 'Metro Arts Council',
+      department: 'audio',
+      status: 'pulling',
+      priority: 'urgent',
+      loadOutAt: hoursFromNow(1.5),
+      dockBay: 'Dock Bay 2 • Box 1',
+      assignedTo: 'Marcus',
+      notes: 'Verify RF frequencies on Ch 4-8 & pack fresh AA lithiums',
+      source: 'keep_import',
+      items: [
+        { name: 'L-Acoustics K2 Tops (6/side)', quantity: 12, pulled: true },
+        { name: 'L-Acoustics KS28 Subs', quantity: 4, pulled: true },
+        { name: 'LA-RAK II Amp Racks', quantity: 2, pulled: true },
+        { name: 'Yamaha Rivage PM5 Console', quantity: 1, pulled: false },
+        { name: 'Shure Axient AD4Q 4-Ch Rack', quantity: 2, pulled: false },
+        { name: 'Shure KSM9 Handheld Transmitters', quantity: 6, pulled: false },
+        { name: 'DPA 4088 Earset Kits', quantity: 4, pulled: false },
+      ],
+    },
+    {
+      jobName: 'TechSummit Keynote — Breakout B',
+      jobNumber: 'JOB-2644',
+      clientName: 'Apex Cloud Corp',
+      department: 'audio',
+      status: 'to_pull',
+      priority: 'normal',
+      loadOutAt: hoursFromNow(5),
+      dockBay: 'Dock Bay 1 • Sprinter 2',
+      assignedTo: 'Devon',
+      notes: 'Include 2x podium mics + 3.5mm laptop DI kit',
+      source: 'manual',
+      items: [
+        { name: 'QSC K12.2 Powered Speakers', quantity: 4, pulled: false },
+        { name: 'Allen & Heath SQ-5 Mixer', quantity: 1, pulled: false },
+        { name: 'Shure ULXD Dual Receiver Kit', quantity: 2, pulled: false },
+        { name: 'Radial JPC Stereo Laptop DI', quantity: 2, pulled: false },
+        { name: 'Ultimate Speaker Stands', quantity: 4, pulled: false },
+      ],
+    },
+    {
+      jobName: 'Downtown Civic Gala — Stage Wash',
+      jobNumber: 'JOB-2641',
+      clientName: 'Metro Arts Council',
+      department: 'lighting',
+      status: 'pulling',
+      priority: 'urgent',
+      loadOutAt: hoursFromNow(-0.5),
+      dockBay: 'Dock Bay 2 • Box 1',
+      assignedTo: 'Elena',
+      notes: 'OVERDUE PULL — Staging waiting on uplight roadcases before truck pack',
+      source: 'keep_import',
+      items: [
+        { name: 'Martin MAC Ultra Performance', quantity: 8, pulled: true },
+        { name: 'Astera Titan Tube 8-Pack Charging Case', quantity: 3, pulled: true },
+        { name: 'Chauvet Rogue Outcast 2X Wash', quantity: 12, pulled: false },
+        { name: 'grandMA3 Light Console', quantity: 1, pulled: true },
+        { name: 'MDG ATMe Haze Generator + CO2', quantity: 1, pulled: false },
+        { name: 'ETC Source Four LED Series 3 Lustr', quantity: 6, pulled: false },
+      ],
+    },
+    {
+      jobName: 'Riviera Hotel Wedding Uplighting',
+      jobNumber: 'JOB-2648',
+      clientName: 'Luxe Events',
+      department: 'lighting',
+      status: 'prepped',
+      priority: 'normal',
+      loadOutAt: hoursFromNow(7),
+      dockBay: 'Bay 4 • Van 3',
+      assignedTo: 'Chris',
+      notes: 'Confirm all battery fixtures charged to 100%',
+      source: 'manual',
+      items: [
+        { name: 'Astera AX5 TriplePAR Cases (6/case)', quantity: 4, pulled: true },
+        { name: 'Pinspot Battery Pack (12-unit)', quantity: 2, pulled: true },
+        { name: 'CRMX Wireless DMX Transmitter', quantity: 1, pulled: true },
+        { name: 'Black Pipe & Base Uplight Covers', quantity: 24, pulled: true },
+      ],
+    },
+    {
+      jobName: 'Downtown Civic Gala — 24ft LED Wall',
+      jobNumber: 'JOB-2641',
+      clientName: 'Metro Arts Council',
+      department: 'video',
+      status: 'pulling',
+      priority: 'high',
+      loadOutAt: hoursFromNow(2),
+      dockBay: 'Dock Bay 3 • 26ft Box',
+      assignedTo: 'Jordan',
+      notes: 'Include 4x spare ROE BP2 tiles + extra Novastar sending card',
+      source: 'keep_import',
+      items: [
+        { name: 'ROE Black Pearl BP2 V2 (8-panel case)', quantity: 9, pulled: true },
+        { name: 'Brompton Tessera SX40 Processor', quantity: 2, pulled: true },
+        { name: 'Brompton XD 10G Data Distro', quantity: 2, pulled: true },
+        { name: 'Barco E2 Gen 2 Screen Switcher', quantity: 1, pulled: false },
+        { name: 'Sony FX6 Camera Package + Tripod', quantity: 3, pulled: false },
+        { name: '75" Confidence Monitors w/ Rolling Cart', quantity: 2, pulled: false },
+      ],
+    },
+    {
+      jobName: 'TechSummit — IMAG & Projection',
+      jobNumber: 'JOB-2644',
+      clientName: 'Apex Cloud Corp',
+      department: 'video',
+      status: 'to_pull',
+      priority: 'normal',
+      loadOutAt: hoursFromNow(18),
+      dockBay: 'Dock Bay 1 • Box 2',
+      assignedTo: 'Sam',
+      notes: 'Pack 1.2-1.8 standard throw lenses + spare HDMI fiber',
+      source: 'manual',
+      items: [
+        { name: 'Panasonic PT-RQ25K 20K Laser Projector', quantity: 2, pulled: false },
+        { name: 'AV Stumpfl 9x16 Fast-Fold Screen Kit', quantity: 2, pulled: false },
+        { name: 'Blackmagic ATEM Constellation 2 M/E', quantity: 1, pulled: false },
+        { name: 'Decimator MD-HX Cross Converters', quantity: 6, pulled: false },
+      ],
+    },
+    {
+      jobName: 'Civic Gala — 40ft Goalpost & Stage Deck',
+      jobNumber: 'JOB-2641',
+      clientName: 'Metro Arts Council',
+      department: 'staging-rigging',
+      status: 'pulling',
+      priority: 'high',
+      loadOutAt: hoursFromNow(2.5),
+      dockBay: 'Dock Bay 3 • Semi 1',
+      assignedTo: 'Trey',
+      notes: 'Check current annual inspection tags on all 1-ton motors',
+      source: 'manual',
+      items: [
+        { name: 'Tomcat 12" Box Truss 10ft Black', quantity: 8, pulled: true },
+        { name: 'CM Lodestar 1-Ton Chain Hoist', quantity: 4, pulled: true },
+        { name: '4x8 Bil-Jax Stage Decks (Carpet Top)', quantity: 16, pulled: false },
+        { name: '24" Adjustable Stage Legs (Set of 64)', quantity: 1, pulled: false },
+        { name: '3-Step Stage Stairs w/ Handrails', quantity: 2, pulled: false },
+        { name: 'Rigging Hardware Basket (Shackles / Spansets)', quantity: 2, pulled: true },
+      ],
+    },
+    {
+      jobName: 'Civic Gala — Main Power & Socapex',
+      jobNumber: 'JOB-2641',
+      clientName: 'Metro Arts Council',
+      department: 'power-cable',
+      status: 'to_pull',
+      priority: 'high',
+      loadOutAt: hoursFromNow(2),
+      dockBay: 'Dock Bay 2 • Box 1',
+      assignedTo: 'Nina',
+      notes: 'Venue tie-in is 200A 3-phase Camlock — pack turnarounds',
+      source: 'keep_import',
+      items: [
+        { name: '200A 3-Phase Camlock Distro Rack', quantity: 1, pulled: false },
+        { name: '2/0 Camlock Feeder Cable 50ft (5-Wire Set)', quantity: 2, pulled: false },
+        { name: 'Socapex 19-Pin Cable 100ft', quantity: 6, pulled: false },
+        { name: 'Socapex to True1 Breakouts', quantity: 6, pulled: false },
+        { name: '5-Channel Yellow Jacket Cable Ramps', quantity: 12, pulled: false },
+        { name: 'Quad Box 20A Edison 25ft', quantity: 16, pulled: false },
+      ],
+    },
+    {
+      jobName: 'Civic Gala — Dock Load & Truck Pack',
+      jobNumber: 'JOB-2641',
+      clientName: 'Metro Arts Council',
+      department: 'trucking',
+      status: 'to_pull',
+      priority: 'urgent',
+      loadOutAt: hoursFromNow(3),
+      dockBay: 'Dock Bay 2 & 3',
+      assignedTo: 'Ray',
+      notes: 'Load Staging first (nose), then Audio/Lighting, Video last (tail)',
+      source: 'manual',
+      items: [
+        { name: '26ft Box Truck #1 — Pre-Trip Inspection & Fuel', quantity: 1, pulled: true },
+        { name: 'E-Track Ratchet Straps (Bin of 24)', quantity: 2, pulled: true },
+        { name: 'Load Bars & Moving Blankets Stack', quantity: 1, pulled: false },
+        { name: '4x8 Dock Plate & Ramp Lock', quantity: 1, pulled: false },
+        { name: 'Verify Audio + Lighting + Power Signed Off', quantity: 1, pulled: false },
+      ],
+    },
+    {
+      jobName: 'Airport Expo — Morning Freight Dispatch',
+      jobNumber: 'JOB-2639',
+      clientName: 'Skyline Trade Show',
+      department: 'trucking',
+      status: 'loaded',
+      priority: 'normal',
+      loadOutAt: hoursFromNow(-2),
+      dockBay: 'Dock Bay 1 • Box 2',
+      assignedTo: 'Ray',
+      notes: 'BOL signed by site super — departed on schedule',
+      source: 'manual',
+      items: [
+        { name: 'Audio & Video Carts Strapped', quantity: 6, pulled: true },
+        { name: 'Manifest & Packing Slip in Cab', quantity: 1, pulled: true },
+      ],
+    },
+  ];
+
+  for (const d of demos) {
+    createPullSheet(d);
+  }
+}

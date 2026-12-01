@@ -1,0 +1,448 @@
+import express, { type Request, type Response } from 'express';
+import cors from 'cors';
+import os from 'node:os';
+import fs from 'node:fs';
+import path from 'node:path';
+import QRCode from 'qrcode';
+import {
+  clearAllPullSheets,
+  createPullSheet,
+  deletePullSheet,
+  getPublicSettings,
+  getPullSheet,
+  listPullSheets,
+  seedDemoData,
+  seedDemoDataIfEmpty,
+  togglePullItem,
+  updatePullSheet,
+  updateSettings,
+} from './db.ts';
+import { parseKeepText } from './keepParser.ts';
+import { classifyItemDepartment } from './classifier.ts';
+import { syncFromRentman, testRentmanConnection } from './adapters/rentmanAdapter.ts';
+import { buildRokuBoardPayload } from './rokuPayload.ts';
+import { DEPARTMENTS } from '../shared/departments.ts';
+import type { CreatePullSheetInput, DepartmentId, UpdatePullSheetInput } from '../shared/types.ts';
+
+const app = express();
+app.set('trust proxy', 1);
+const IS_PROD = process.env.NODE_ENV === 'production' || fs.existsSync(path.resolve(process.cwd(), 'dist/index.html'));
+const PORT = Number(process.env.PORT || (process.env.npm_lifecycle_event === 'dev:server' ? 3001 : 3000));
+
+app.use(cors());
+app.use(express.json({ limit: '2mb' }));
+
+// Seed demo data on very first launch so TV boards immediately showcase all 6 departments
+seedDemoDataIfEmpty();
+
+// --- Server-Sent Events (SSE) for instant live TV sync ---
+const sseClients = new Set<Response>();
+
+function broadcastEvent(type: 'pulls_updated' | 'settings_updated', payload?: Record<string, unknown>) {
+  const data = JSON.stringify({
+    type,
+    timestamp: new Date().toISOString(),
+    ...(payload || {}),
+  });
+  for (const res of sseClients) {
+    try {
+      res.write(`data: ${data}\n\n`);
+    } catch {
+      sseClients.delete(res);
+    }
+  }
+}
+
+setInterval(() => {
+  for (const res of sseClients) {
+    try {
+      res.write(`: heartbeat\n\n`);
+    } catch {
+      sseClients.delete(res);
+    }
+  }
+}, 25000);
+
+function getLanAddresses(): string[] {
+  const nets = os.networkInterfaces();
+  const addrs: string[] = [];
+  for (const list of Object.values(nets)) {
+    if (!list) continue;
+    for (const net of list) {
+      if (net.family === 'IPv4' && !net.internal) {
+        addrs.push(net.address);
+      }
+    }
+  }
+  const score = (ip: string) => {
+    if (ip.startsWith('192.168.')) return 0;
+    if (ip.startsWith('10.')) return 1;
+    if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(ip)) return 2;
+    return 3;
+  };
+  return addrs.sort((a, b) => score(a) - score(b));
+}
+
+// --- API Routes ---
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, time: new Date().toISOString(), clients: sseClients.size });
+});
+
+app.get('/api/network-info', (_req, res) => {
+  res.json({
+    port: PORT,
+    addresses: getLanAddresses(),
+  });
+});
+
+app.get('/api/events', (req, res) => {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  sseClients.add(res);
+  res.write(`data: ${JSON.stringify({ type: 'connected', timestamp: new Date().toISOString() })}\n\n`);
+
+  req.on('close', () => {
+    sseClients.delete(res);
+  });
+});
+
+app.get('/api/pulls', (req, res) => {
+  const deptFilter = typeof req.query.department === 'string' ? req.query.department : null;
+  let pulls = listPullSheets();
+  if (deptFilter && deptFilter !== 'all') {
+    const allowed = new Set(deptFilter.split(',').map((s) => s.trim()));
+    pulls = pulls.filter((p) => allowed.has(p.department));
+  }
+  res.json({ pulls });
+});
+
+app.post('/api/pulls', (req, res) => {
+  const body = req.body as Partial<CreatePullSheetInput>;
+  if (!body.jobName || !body.department || !body.loadOutAt) {
+    res.status(400).json({ error: 'jobName, department, and loadOutAt are required.' });
+    return;
+  }
+
+  const created = createPullSheet({
+    jobName: body.jobName,
+    jobNumber: body.jobNumber,
+    clientName: body.clientName,
+    department: body.department as DepartmentId,
+    status: body.status,
+    priority: body.priority,
+    loadOutAt: body.loadOutAt,
+    dockBay: body.dockBay,
+    assignedTo: body.assignedTo,
+    notes: body.notes,
+    source: body.source || 'manual',
+    items: Array.isArray(body.items) ? body.items : [],
+  });
+
+  broadcastEvent('pulls_updated', { id: created.id });
+  res.status(201).json({ pull: created });
+});
+
+app.patch('/api/pulls/:id', (req, res) => {
+  const id = req.params.id;
+  const updated = updatePullSheet(id, req.body as UpdatePullSheetInput);
+  if (!updated) {
+    res.status(404).json({ error: 'Pull sheet not found' });
+    return;
+  }
+  broadcastEvent('pulls_updated', { id: updated.id });
+  res.json({ pull: updated });
+});
+
+app.post('/api/pulls/:id/items/:itemId/toggle', (req, res) => {
+  const { id, itemId } = req.params;
+  const forced = typeof req.body?.pulled === 'boolean' ? req.body.pulled : undefined;
+  const updated = togglePullItem(id, itemId, forced);
+  if (!updated) {
+    res.status(404).json({ error: 'Pull sheet or item not found' });
+    return;
+  }
+  broadcastEvent('pulls_updated', { id: updated.id });
+  res.json({ pull: updated });
+});
+
+app.post('/api/pulls/:id/duplicate', (req, res) => {
+  const original = getPullSheet(req.params.id);
+  if (!original) {
+    res.status(404).json({ error: 'Pull sheet not found' });
+    return;
+  }
+  const copy = createPullSheet({
+    jobName: `${original.jobName} (Copy)`,
+    jobNumber: original.jobNumber ? `${original.jobNumber}-B` : '',
+    clientName: original.clientName,
+    department: original.department,
+    status: 'to_pull',
+    priority: original.priority,
+    loadOutAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+    dockBay: original.dockBay,
+    assignedTo: original.assignedTo,
+    notes: original.notes,
+    source: 'manual',
+    items: original.items.map((item) => ({
+      name: item.name,
+      quantity: item.quantity,
+      pulled: false,
+      notes: item.notes,
+    })),
+  });
+  broadcastEvent('pulls_updated', { id: copy.id });
+  res.status(201).json({ pull: copy });
+});
+
+// Auto-split an existing pull sheet's items into their matching department TVs
+app.post('/api/pulls/:id/auto-split', (req, res) => {
+  const original = getPullSheet(req.params.id);
+  if (!original) {
+    res.status(404).json({ error: 'Pull sheet not found' });
+    return;
+  }
+
+  const buckets = new Map<DepartmentId, typeof original.items>();
+
+  for (const rawItem of original.items) {
+    // Also clean legacy pasted decimal-tab quantities like "2.00\t4x8x2' stage decks"
+    let cleanName = rawItem.name.replace(/\t+/g, ' ').trim();
+    let cleanQty = rawItem.quantity;
+    if (cleanQty === 1) {
+      const m = cleanName.match(/^(\d+(?:\.\d+)?)\s+(.+)$/);
+      if (m) {
+        const parsed = Math.round(Number.parseFloat(m[1]));
+        if (parsed > 0 && parsed <= 500) {
+          cleanQty = parsed;
+          cleanName = m[2].trim();
+        }
+      }
+    }
+
+    const dept = classifyItemDepartment(cleanName, original.department);
+    const list = buckets.get(dept) || [];
+    list.push({ ...rawItem, name: cleanName, quantity: cleanQty });
+    buckets.set(dept, list);
+  }
+
+  const createdPulls = [];
+  let updatedOriginal = null;
+
+  const deptEntries = Array.from(buckets.entries());
+  if (deptEntries.length === 0) {
+    res.json({ ok: true, message: 'No items to split.', pulls: [original] });
+    return;
+  }
+
+  // Keep the original pull sheet ID for its own department if it still has items;
+  // otherwise reassign the original sheet to the first detected department.
+  const keepDept = buckets.has(original.department) ? original.department : deptEntries[0][0];
+
+  for (const [dept, items] of deptEntries) {
+    if (dept === keepDept) {
+      updatedOriginal = updatePullSheet(original.id, {
+        department: dept,
+        items: items.map((i) => ({
+          id: i.id,
+          name: i.name,
+          quantity: i.quantity,
+          pulled: i.pulled,
+          notes: i.notes,
+        })),
+      });
+    } else {
+      const created = createPullSheet({
+        jobName: original.jobName,
+        jobNumber: original.jobNumber,
+        clientName: original.clientName,
+        department: dept,
+        status: items.some((i) => i.pulled) ? 'pulling' : 'to_pull',
+        priority: original.priority,
+        loadOutAt: original.loadOutAt,
+        dockBay: original.dockBay,
+        assignedTo: original.assignedTo,
+        notes: original.notes,
+        source: original.source,
+        items: items.map((i) => ({
+          name: i.name,
+          quantity: i.quantity,
+          pulled: i.pulled,
+          notes: i.notes,
+        })),
+      });
+      createdPulls.push(created);
+    }
+  }
+
+  broadcastEvent('pulls_updated');
+  res.json({
+    ok: true,
+    departmentsCount: deptEntries.length,
+    pulls: [updatedOriginal, ...createdPulls].filter(Boolean),
+  });
+});
+
+app.delete('/api/pulls/all', (_req, res) => {
+  clearAllPullSheets();
+  broadcastEvent('pulls_updated');
+  res.json({ ok: true });
+});
+
+app.delete('/api/pulls/:id', (req, res) => {
+  const deleted = deletePullSheet(req.params.id);
+  if (!deleted) {
+    res.status(404).json({ error: 'Pull sheet not found' });
+    return;
+  }
+  broadcastEvent('pulls_updated', { id: req.params.id });
+  res.json({ ok: true });
+});
+
+app.post('/api/pulls/parse-keep', (req, res) => {
+  const rawText = typeof req.body?.text === 'string' ? req.body.text : '';
+  const parsed = parseKeepText(rawText);
+  res.json(parsed);
+});
+
+app.post('/api/pulls/demo/seed', (_req, res) => {
+  seedDemoData();
+  broadcastEvent('pulls_updated');
+  res.json({ ok: true, pulls: listPullSheets() });
+});
+
+app.get('/api/settings', (_req, res) => {
+  res.json({ settings: getPublicSettings() });
+});
+
+app.patch('/api/settings', (req, res) => {
+  const updated = updateSettings(req.body || {});
+  broadcastEvent('settings_updated');
+  res.json({ settings: updated });
+});
+
+app.post('/api/rentman/test', async (req, res) => {
+  const token = typeof req.body?.apiToken === 'string' ? req.body.apiToken : undefined;
+  const result = await testRentmanConnection(token);
+  res.json(result);
+});
+
+app.post('/api/rentman/sync', async (_req, res) => {
+  const result = await syncFromRentman();
+  if (result.ok) {
+    broadcastEvent('pulls_updated');
+  }
+  broadcastEvent('settings_updated');
+  res.json(result);
+});
+
+function getSavedPublicBaseUrl(): string | null {
+  try {
+    const cfgPath = path.resolve(process.cwd(), 'roku-channel', 'source', 'config.brs');
+    if (fs.existsSync(cfgPath)) {
+      const content = fs.readFileSync(cfgPath, 'utf8');
+      const m = content.match(/return\s+"(https?:\/\/[^"]+)"/i);
+      if (m?.[1]) return m[1].replace(/\/+$/, '');
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function getRequestOrigin(req: Request): string {
+  const forwardedProto = req.headers['x-forwarded-proto'];
+  const proto =
+    typeof forwardedProto === 'string'
+      ? forwardedProto.split(',')[0].trim()
+      : req.protocol || 'http';
+  const forwardedHost = req.headers['x-forwarded-host'];
+  const host =
+    typeof forwardedHost === 'string'
+      ? forwardedHost.split(',')[0].trim()
+      : req.get('host') || `localhost:${PORT}`;
+
+  // If accessed from localhost/127.0.0.1 on the PC, prefer the active tunnel / LAN URL for phone QR scanning
+  if (/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host)) {
+    const saved = getSavedPublicBaseUrl();
+    if (saved) return saved;
+  }
+
+  return `${proto}://${host}`;
+}
+
+// --- QR Code Endpoint (scannable phone link to Floor Manager per department) ---
+app.get('/api/qr', async (req, res) => {
+  const dept = typeof req.query.dept === 'string' ? req.query.dept.trim() : 'all';
+  const baseOverride = typeof req.query.base === 'string' ? req.query.base.trim() : '';
+  const origin = (baseOverride || getRequestOrigin(req)).replace(/\/+$/, '');
+  const targetUrl =
+    dept && dept !== 'all'
+      ? `${origin}/manage?dept=${encodeURIComponent(dept)}`
+      : `${origin}/manage`;
+
+  try {
+    const pngBuffer = await QRCode.toBuffer(targetUrl, {
+      type: 'png',
+      width: 260,
+      margin: 1,
+      errorCorrectionLevel: 'M',
+      color: {
+        dark: '#020617',
+        light: '#ffffff',
+      },
+    });
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.send(pngBuffer);
+  } catch {
+    res.status(500).json({ error: 'Failed to generate QR code' });
+  }
+});
+
+// --- Native Roku Channel Endpoints ---
+app.get('/api/roku/board', (req, res) => {
+  const dept = typeof req.query.department === 'string' ? req.query.department : 'all';
+  const origin = getRequestOrigin(req);
+  res.json(buildRokuBoardPayload(dept, origin));
+});
+
+app.get('/api/roku/download', (_req, res) => {
+  const zipPath = path.resolve(process.cwd(), 'roku-pull-board.zip');
+  if (!fs.existsSync(zipPath)) {
+    res.status(404).json({ error: 'Roku package not built yet. Run "npm run roku:build" first.' });
+    return;
+  }
+  res.download(zipPath, 'roku-pull-board.zip');
+});
+
+// Serve production frontend if built
+const distDir = path.resolve(process.cwd(), 'dist');
+if (IS_PROD && fs.existsSync(path.join(distDir, 'index.html'))) {
+  app.use(express.static(distDir));
+  app.get('/{*splat}', (_req, res) => {
+    res.sendFile(path.join(distDir, 'index.html'));
+  });
+}
+
+app.listen(PORT, '0.0.0.0', () => {
+  const lanIps = getLanAddresses();
+  const displayHost = lanIps[0] || 'localhost';
+  console.log(`\n==================================================`);
+  console.log(`  WAREHOUSE PULL BOARD SERVER RUNNING`);
+  console.log(`==================================================`);
+  console.log(`  Local:   http://localhost:${PORT}`);
+  if (lanIps.length > 0) {
+    console.log(`  LAN:     http://${displayHost}:${PORT}`);
+  }
+  console.log(`\n  TV Display URLs (open on Smart TV / Fire Stick / Pi):`);
+  console.log(`    All Warehouse:   http://${displayHost}:${PORT}/tv/all`);
+  for (const d of DEPARTMENTS) {
+    console.log(`    ${d.name.padEnd(17)} http://${displayHost}:${PORT}/tv/${d.id}`);
+  }
+  console.log(`\n  Floor Manager:     http://${displayHost}:${PORT}/manage`);
+  console.log(`==================================================\n`);
+});

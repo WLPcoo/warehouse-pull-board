@@ -1,0 +1,579 @@
+import { useState } from 'react';
+import {
+  CheckCircle2,
+  Database,
+  Link2,
+  RefreshCw,
+  Settings,
+  Split,
+  Trash2,
+  Tv,
+  X,
+  XCircle,
+} from 'lucide-react';
+import { DEPARTMENT_MAP, DEPARTMENTS } from '../../shared/departments';
+import type { BoardSettings, DepartmentId } from '../../shared/types';
+
+interface SettingsModalProps {
+  settings: BoardSettings;
+  onUpdateSettings: (patch: Record<string, unknown>) => Promise<unknown>;
+  onTestRentman: (token?: string) => Promise<{ ok: boolean; message: string }>;
+  onSyncRentman: () => Promise<{ ok: boolean; message: string }>;
+  onSeedDemo: () => Promise<void>;
+  onClearAll: () => Promise<void>;
+  onClose: () => void;
+}
+
+export function SettingsModal({
+  settings,
+  onUpdateSettings,
+  onTestRentman,
+  onSyncRentman,
+  onSeedDemo,
+  onClearAll,
+  onClose,
+}: SettingsModalProps) {
+  const [tab, setTab] = useState<'tv' | 'routing' | 'rentman' | 'data'>('tv');
+  const [warehouseName, setWarehouseName] = useState(settings.warehouseName);
+  const [tvFontScale, setTvFontScale] = useState(settings.tvFontScale);
+  const [tvPageInterval, setTvPageInterval] = useState(settings.tvPageIntervalSeconds);
+  const [tvRotateInterval, setTvRotateInterval] = useState(settings.tvRotateIntervalSeconds);
+  const [hideLoadedHours, setHideLoadedHours] = useState(settings.hideLoadedAfterHours);
+  const [tvTouchCheckoff, setTvTouchCheckoff] = useState(settings.tvTouchCheckoff);
+
+  // Rentman & Auto-Split Routing state
+  const [rentmanToken, setRentmanToken] = useState('');
+  const [keywordsText, setKeywordsText] = useState<Record<DepartmentId, string>>(() =>
+    Object.fromEntries(
+      DEPARTMENTS.map((d) => [
+        d.id,
+        (settings.rentman.departmentKeywords[d.id] || d.defaultKeywords).join(', '),
+      ])
+    ) as Record<DepartmentId, string>
+  );
+  const [routingSavedMsg, setRoutingSavedMsg] = useState<string | null>(null);
+  const [testItemText, setTestItemText] = useState('');
+  const [testItemResult, setTestItemResult] = useState<DepartmentId | null>(null);
+  const [rentmanStatus, setRentmanStatus] = useState<{ ok: boolean; message: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+
+  const saveTvSettings = async () => {
+    setBusy(true);
+    try {
+      await onUpdateSettings({
+        warehouseName: warehouseName.trim() || 'MAIN WAREHOUSE',
+        tvFontScale,
+        tvPageIntervalSeconds: Math.max(5, Number(tvPageInterval) || 18),
+        tvRotateIntervalSeconds: Math.max(5, Number(tvRotateInterval) || 20),
+        hideLoadedAfterHours: Math.max(0, Number(hideLoadedHours) || 0),
+        tvTouchCheckoff,
+      });
+      onClose();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveRoutingRules = async () => {
+    setBusy(true);
+    setRoutingSavedMsg(null);
+    try {
+      const parsedKeywords = Object.fromEntries(
+        DEPARTMENTS.map((d) => [
+          d.id,
+          (keywordsText[d.id] || '')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+        ])
+      );
+      await onUpdateSettings({
+        rentman: {
+          departmentKeywords: parsedKeywords,
+        },
+      });
+      setRoutingSavedMsg('Auto-Split department rules saved.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runTestItem = async () => {
+    if (!testItemText.trim()) return;
+    try {
+      const res = await fetch('/api/pulls/parse-keep', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: testItemText.trim() }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { items?: Array<{ department: DepartmentId }> };
+        setTestItemResult(data.items?.[0]?.department || null);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const saveRentmanSettings = async () => {
+    setBusy(true);
+    try {
+      const parsedKeywords = Object.fromEntries(
+        DEPARTMENTS.map((d) => [
+          d.id,
+          (keywordsText[d.id] || '')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+        ])
+      );
+      await onUpdateSettings({
+        rentman: {
+          ...(rentmanToken.trim() ? { apiToken: rentmanToken.trim(), enabled: true } : {}),
+          departmentKeywords: parsedKeywords,
+        },
+      });
+      setRentmanToken('');
+      setRentmanStatus({ ok: true, message: 'Rentman settings saved.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTestRentman = async () => {
+    setBusy(true);
+    setRentmanStatus(null);
+    try {
+      const res = await onTestRentman(rentmanToken.trim() || undefined);
+      setRentmanStatus(res);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSyncRentman = async () => {
+    setBusy(true);
+    setRentmanStatus(null);
+    try {
+      if (rentmanToken.trim()) {
+        await saveRentmanSettings();
+      }
+      const res = await onSyncRentman();
+      setRentmanStatus({ ok: res.ok, message: res.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden">
+        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+          <div className="flex items-center gap-2.5">
+            <Settings className="h-5 w-5 text-sky-400" />
+            <h2 className="text-lg font-extrabold text-white">Board Settings & Rentman Sync</h2>
+          </div>
+          <button
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* Tabs */}
+        <div className="flex border-b border-slate-800 bg-slate-950/60 px-5 gap-2 pt-2">
+          <button
+            onClick={() => setTab('tv')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold border-b-2 transition-colors ${
+              tab === 'tv'
+                ? 'border-sky-400 text-sky-300'
+                : 'border-transparent text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Tv className="h-3.5 w-3.5" />
+            TV Display
+          </button>
+          <button
+            onClick={() => setTab('routing')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold border-b-2 transition-colors ${
+              tab === 'routing'
+                ? 'border-emerald-400 text-emerald-300'
+                : 'border-transparent text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Split className="h-3.5 w-3.5" />
+            Auto-Split Rules
+          </button>
+          <button
+            onClick={() => setTab('rentman')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold border-b-2 transition-colors ${
+              tab === 'rentman'
+                ? 'border-indigo-400 text-indigo-300'
+                : 'border-transparent text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Link2 className="h-3.5 w-3.5" />
+            Rentman Sync
+          </button>
+          <button
+            onClick={() => setTab('data')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold border-b-2 transition-colors ${
+              tab === 'data'
+                ? 'border-amber-400 text-amber-300'
+                : 'border-transparent text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Database className="h-3.5 w-3.5" />
+            Shop Data
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          {tab === 'tv' && (
+            <>
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  Warehouse Header Label
+                </label>
+                <input
+                  value={warehouseName}
+                  onChange={(e) => setWarehouseName(e.target.value)}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white focus:border-sky-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                  TV Text Size / Density
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: 'normal', label: 'Standard (6 cards)' },
+                      { id: 'large', label: 'Large (4 cards)' },
+                      { id: 'xlarge', label: 'XL Distance (4 cards)' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setTvFontScale(opt.id)}
+                      className={`rounded-xl border px-3 py-2.5 text-xs font-bold ${
+                        tvFontScale === opt.id
+                          ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                          : 'border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
+                    Page Cycle (sec)
+                  </label>
+                  <input
+                    type="number"
+                    min={5}
+                    max={120}
+                    value={tvPageInterval}
+                    onChange={(e) => setTvPageInterval(Number(e.target.value))}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-mono text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
+                    Dept Rotate (sec)
+                  </label>
+                  <input
+                    type="number"
+                    min={5}
+                    max={120}
+                    value={tvRotateInterval}
+                    onChange={(e) => setTvRotateInterval(Number(e.target.value))}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-mono text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
+                    Hide Loaded (hrs)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={168}
+                    value={hideLoadedHours}
+                    onChange={(e) => setHideLoadedHours(Number(e.target.value))}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-mono text-white"
+                  />
+                </div>
+              </div>
+
+              <label className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 cursor-pointer">
+                <div>
+                  <div className="text-sm font-bold text-white">Touchscreen TV Checkoff</div>
+                  <div className="text-xs text-slate-400">
+                    Allow tapping checklist items directly on TV displays (great for touchscreen kiosks).
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={tvTouchCheckoff}
+                  onChange={(e) => setTvTouchCheckoff(e.target.checked)}
+                  className="h-5 w-5 accent-sky-500"
+                />
+              </label>
+
+              <div className="flex justify-end pt-2">
+                <button
+                  onClick={saveTvSettings}
+                  disabled={busy}
+                  className="rounded-xl bg-sky-500 hover:bg-sky-400 px-5 py-2.5 text-sm font-extrabold text-slate-950"
+                >
+                  Save TV Display Settings
+                </button>
+              </div>
+            </>
+          )}
+
+          {tab === 'routing' && (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3.5 text-xs text-emerald-100 leading-relaxed">
+                <strong>Automatic Department Routing:</strong> Used by{' '}
+                <strong>Paste from Google Keep</strong>, the <strong>Auto-Split</strong> button on
+                pull cards, and <strong>Rentman Sync</strong>. Add your shop’s gear nicknames below
+                (comma-separated).
+              </div>
+
+              <div className="space-y-2.5">
+                {DEPARTMENTS.map((d) => (
+                  <div key={d.id} className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-center">
+                    <span className={`text-xs font-extrabold ${d.badgeText}`}>{d.name}</span>
+                    <input
+                      value={keywordsText[d.id] || ''}
+                      onChange={(e) =>
+                        setKeywordsText((prev) => ({ ...prev, [d.id]: e.target.value }))
+                      }
+                      className="sm:col-span-3 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 focus:border-emerald-400 focus:outline-none"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              {/* Live Gear Routing Tester */}
+              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 space-y-2">
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400">
+                  Test an Item (save rules first if you edited them)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    value={testItemText}
+                    onChange={(e) => setTestItemText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        runTestItem();
+                      }
+                    }}
+                    placeholder="e.g., 6x 25' 5 pin DMX  or  4x8 stage deck"
+                    className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={runTestItem}
+                    className="rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 px-3.5 py-2 text-xs font-bold text-slate-200"
+                  >
+                    Test
+                  </button>
+                </div>
+                {testItemResult && (
+                  <div className="text-xs text-slate-300 pt-1">
+                    Routes to:{' '}
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-extrabold ${DEPARTMENT_MAP[testItemResult].badgeBg} ${DEPARTMENT_MAP[testItemResult].badgeText}`}
+                    >
+                      {DEPARTMENT_MAP[testItemResult].name}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {routingSavedMsg && (
+                <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 p-3 text-xs font-semibold text-emerald-200">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  {routingSavedMsg}
+                </div>
+              )}
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={saveRoutingRules}
+                  className="rounded-xl bg-emerald-500 hover:bg-emerald-400 px-5 py-2.5 text-sm font-extrabold text-slate-950"
+                >
+                  Save Auto-Split Rules
+                </button>
+              </div>
+            </div>
+          )}
+
+          {tab === 'rentman' && (
+            <>
+              <div className="rounded-xl border border-indigo-500/35 bg-indigo-500/10 p-3.5 text-xs text-indigo-100 leading-relaxed">
+                <strong>Ready for your Rentman transition:</strong> Add your Rentman Public API
+                Bearer Token whenever you’re ready. Synced Rentman pull sheets run seamlessly
+                alongside manual / Google Keep sheets and automatically route equipment into your 6
+                department TV boards.
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                    Rentman API Token
+                  </label>
+                  <span
+                    className={`text-xs font-bold ${
+                      settings.rentman.hasToken ? 'text-emerald-400' : 'text-slate-500'
+                    }`}
+                  >
+                    {settings.rentman.hasToken ? '● Token Stored' : '○ Not Configured'}
+                  </span>
+                </div>
+                <input
+                  type="password"
+                  value={rentmanToken}
+                  onChange={(e) => setRentmanToken(e.target.value)}
+                  placeholder={
+                    settings.rentman.hasToken
+                      ? '•••••••••••••••• (enter new token to replace)'
+                      : 'Paste Rentman API Bearer token...'
+                  }
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-sm text-white placeholder-slate-500 focus:border-indigo-400 focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleTestRentman}
+                  className="rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 px-3.5 py-2 text-xs font-bold text-slate-200"
+                >
+                  Test Connection
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleSyncRentman}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 px-4 py-2 text-xs font-extrabold text-white"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} />
+                  Sync Projects from Rentman Now
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={saveRentmanSettings}
+                  className="rounded-xl bg-slate-100 hover:bg-white px-3.5 py-2 text-xs font-extrabold text-slate-950"
+                >
+                  Save Rules & Token
+                </button>
+              </div>
+
+              {rentmanStatus && (
+                <div
+                  className={`flex items-start gap-2 rounded-xl border p-3 text-xs font-semibold ${
+                    rentmanStatus.ok
+                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
+                      : 'border-rose-500/40 bg-rose-500/15 text-rose-200'
+                  }`}
+                >
+                  {rentmanStatus.ok ? (
+                    <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+                  ) : (
+                    <XCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                  )}
+                  <span>{rentmanStatus.message}</span>
+                </div>
+              )}
+
+              {settings.rentman.lastSyncedAt && (
+                <p className="text-xs text-slate-400">
+                  Last synced: {new Date(settings.rentman.lastSyncedAt).toLocaleString()}
+                </p>
+              )}
+
+              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 flex items-center justify-between text-xs text-slate-400">
+                <span>Department keyword rules are shared with Google Keep Auto-Split.</span>
+                <button
+                  type="button"
+                  onClick={() => setTab('routing')}
+                  className="font-bold text-emerald-300 hover:text-emerald-200 shrink-0 ml-2"
+                >
+                  Edit Auto-Split Rules →
+                </button>
+              </div>
+            </>
+          )}
+
+          {tab === 'data' && (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4 flex items-center justify-between gap-4">
+                <div>
+                  <h3 className="text-sm font-bold text-white">Load Sample Warehouse Pulls</h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Adds realistic demo pull sheets across all 6 departments to preview TV layouts.
+                  </p>
+                </div>
+                <button
+                  onClick={async () => {
+                    await onSeedDemo();
+                    onClose();
+                  }}
+                  className="shrink-0 rounded-xl bg-sky-500/20 border border-sky-400/40 hover:bg-sky-500/30 px-4 py-2 text-xs font-bold text-sky-200"
+                >
+                  Load Demo Data
+                </button>
+              </div>
+
+              <div className="rounded-xl border border-rose-500/30 bg-rose-950/20 p-4 flex items-center justify-between gap-4">
+                <div>
+                  <h3 className="text-sm font-bold text-rose-200">Clear All Pull Sheets</h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Wipes demo or old pull sheets so you can start fresh with your real jobs.
+                  </p>
+                </div>
+                {!confirmClear ? (
+                  <button
+                    onClick={() => setConfirmClear(true)}
+                    className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-rose-500/50 bg-rose-500/15 hover:bg-rose-500/25 px-4 py-2 text-xs font-bold text-rose-200"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Clear Board
+                  </button>
+                ) : (
+                  <button
+                    onClick={async () => {
+                      await onClearAll();
+                      setConfirmClear(false);
+                      onClose();
+                    }}
+                    className="shrink-0 rounded-xl bg-rose-500 hover:bg-rose-400 px-4 py-2 text-xs font-extrabold text-white"
+                  >
+                    Confirm Wipe All
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
