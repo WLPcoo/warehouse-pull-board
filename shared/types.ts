@@ -4,6 +4,7 @@ export type DepartmentId =
   | 'video'
   | 'staging-rigging'
   | 'power-cable'
+  | 'backline'
   | 'trucking';
 
 export type PullStatus = 'to_pull' | 'pulling' | 'prepped' | 'loaded';
@@ -106,6 +107,7 @@ export interface BoardSettings {
   hideLoadedAfterHours: number;
   tvFontScale: 'normal' | 'large' | 'xlarge';
   tvTouchCheckoff: boolean;
+  pinEnabled: boolean;
   rentman: Omit<RentmanSettings, 'apiToken'> & { hasToken: boolean };
 }
 

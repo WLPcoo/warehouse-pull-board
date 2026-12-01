@@ -51,6 +51,10 @@ export function ManagePage() {
     knownCrewNames,
     crewName,
     setCrewName,
+    authChecked,
+    pinEnabled,
+    pinAuthorized,
+    verifyAndSavePin,
     settings,
     connected,
     createPull,
@@ -690,12 +694,15 @@ export function ManagePage() {
         />
       )}
 
-      {(!crewName || switchUserOpen) && (
+      {authChecked && ((pinEnabled && !pinAuthorized) || !crewName || switchUserOpen) && (
         <CrewSignInModal
           currentName={crewName}
           knownCrewNames={knownCrewNames}
           department={deptFilter}
-          allowCancel={Boolean(crewName)}
+          requireName={true}
+          requirePin={pinEnabled && !pinAuthorized}
+          allowCancel={Boolean(crewName) && (!pinEnabled || pinAuthorized)}
+          onVerifyPin={verifyAndSavePin}
           onConfirm={(enteredName) => {
             setCrewName(enteredName);
             setSwitchUserOpen(false);

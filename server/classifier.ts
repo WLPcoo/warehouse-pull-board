@@ -25,6 +25,11 @@ const FALLBACK_PATTERNS: Array<{ dept: DepartmentId; regex: RegExp }> = [
       /\b(led\s*wall|led\s*panel|led\s*tile|roe\b|novastar|brompton|projector|fast[\s-]*fold|projection\s*screen|barco|e2\b|s3\b|atem|switcher|camera|fx6|ptz|tripod|confidence\s*monitor|decimator|video\s*wall|tv\s*cart|rolling\s*cart|75"|65"|55"|85"|(projector|camera|zoom)\s*lens|short\s*throw|standard\s*throw)\b/i,
   },
   {
+    dept: 'backline',
+    regex:
+      /\b(backline|drum\s*kit|drums?\b|snare|kick\s*drum|tom\b|cymbal|hi[\s-]*hat|dw\s*collector|ludwig|pearl\s*drum|zildjian|sabian|drum\s*throne|ampeg|svt|fender\s*(twin|deluxe|hot\s*rod|bass)|marshall|vox\s*ac|mesa\s*boogie|guitar\s*(amp|cab|stand)|bass\s*(amp|cab)|keyboard\s*(amp|stand)|nord\s*(stage|electro|piano)|motif|montage|hammond|leslie|roland\s*(rd|jc|fp)|korg\s*(kronos|nautilus)|digital\s*piano|synth|conga|bongo|timbale|percussion|music\s*stand|cdj[\s-]*\d+|djm[\s-]*\d+|pioneer\s*dj|technics|turntable|dj\s*booth)\b/i,
+  },
+  {
     dept: 'audio',
     regex:
       /\b(l[\s-]*acoustics|qsc\b|k12|k10|ks118|kara|ks28|sb18|la[\s-]*rak|yamaha|rivage|cl5|ql5|midas|m32|x32|allen\s*(&|and)\s*heath|sq[\s-]*5|sq[\s-]*6|shure|axient|ulxd|qlxd|sennheiser|dpa\b|ksm9|sm58|sm57|beta\s*58|handheld|earset|lavalier|lav\b|podium\s*mic|microphone|mic\b|speaker|subwoofer|subs\b|monitor\s*wedge|amp\s*rack|radial|di\s*box|mixer|console|rf\b|wireless|audio|pa\b)\b/i,

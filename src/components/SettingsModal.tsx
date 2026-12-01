@@ -3,8 +3,10 @@ import {
   CheckCircle2,
   Database,
   Link2,
+  Lock,
   RefreshCw,
   Settings,
+  ShieldCheck,
   Split,
   Trash2,
   Tv,
@@ -33,7 +35,7 @@ export function SettingsModal({
   onClearAll,
   onClose,
 }: SettingsModalProps) {
-  const [tab, setTab] = useState<'tv' | 'routing' | 'rentman' | 'data'>('tv');
+  const [tab, setTab] = useState<'tv' | 'routing' | 'security' | 'rentman' | 'data'>('tv');
   const [warehouseName, setWarehouseName] = useState(settings.warehouseName);
   const [timeZone, setTimeZone] = useState(settings.timeZone || 'America/New_York');
   const [tvFontScale, setTvFontScale] = useState(settings.tvFontScale);
@@ -41,6 +43,10 @@ export function SettingsModal({
   const [tvRotateInterval, setTvRotateInterval] = useState(settings.tvRotateIntervalSeconds);
   const [hideLoadedHours, setHideLoadedHours] = useState(settings.hideLoadedAfterHours);
   const [tvTouchCheckoff, setTvTouchCheckoff] = useState(settings.tvTouchCheckoff);
+
+  // Security / Shop PIN state
+  const [newShopPin, setNewShopPin] = useState('');
+  const [pinSavedMsg, setPinSavedMsg] = useState<string | null>(null);
 
   // Rentman & Auto-Split Routing state
   const [rentmanToken, setRentmanToken] = useState('');
@@ -207,6 +213,17 @@ export function SettingsModal({
           >
             <Split className="h-3.5 w-3.5" />
             Auto-Split Rules
+          </button>
+          <button
+            onClick={() => setTab('security')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold border-b-2 transition-colors ${
+              tab === 'security'
+                ? 'border-amber-400 text-amber-300'
+                : 'border-transparent text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Lock className="h-3.5 w-3.5" />
+            Shop PIN
           </button>
           <button
             onClick={() => setTab('rentman')}
@@ -442,6 +459,102 @@ export function SettingsModal({
                   Save Auto-Split Rules
                 </button>
               </div>
+            </div>
+          )}
+
+          {tab === 'security' && (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3.5 text-xs text-amber-100 leading-relaxed">
+                <strong>Shop PIN Protection:</strong> Locks your Hub, Floor Manager, Activity Log,
+                and all edit/delete actions behind a single warehouse PIN. Crew only type it once on
+                their phone when scanning a QR code, while your <strong>Roku TVs stay hands-free</strong>{' '}
+                (read-only).
+              </div>
+
+              <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/70 px-4 py-3">
+                <div className="flex items-center gap-2.5">
+                  <ShieldCheck
+                    className={`h-5 w-5 ${
+                      settings.pinEnabled ? 'text-emerald-400' : 'text-slate-500'
+                    }`}
+                  />
+                  <div>
+                    <div className="text-sm font-bold text-white">
+                      {settings.pinEnabled ? 'Shop PIN is Active' : 'No Shop PIN Set (Open Access)'}
+                    </div>
+                    <div className="text-xs text-slate-400">
+                      {settings.pinEnabled
+                        ? 'Anyone opening the web manager must enter the PIN.'
+                        : 'Set a 4–12 character PIN below to lock down public access.'}
+                    </div>
+                  </div>
+                </div>
+                {settings.pinEnabled && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      if (!window.confirm('Disable the Shop PIN and allow open web access?')) return;
+                      setBusy(true);
+                      setPinSavedMsg(null);
+                      try {
+                        await onUpdateSettings({ shopPin: '' });
+                        setPinSavedMsg('Shop PIN disabled.');
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                    className="rounded-xl border border-rose-500/40 bg-rose-500/15 hover:bg-rose-500/25 px-3 py-1.5 text-xs font-bold text-rose-200"
+                  >
+                    Disable PIN
+                  </button>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                  {settings.pinEnabled ? 'Change Shop PIN' : 'Set New Shop PIN'}
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="password"
+                    value={newShopPin}
+                    onChange={(e) => setNewShopPin(e.target.value)}
+                    placeholder="e.g., 4820 or wlp2026"
+                    className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-sm text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy || newShopPin.trim().length < 4}
+                    onClick={async () => {
+                      setBusy(true);
+                      setPinSavedMsg(null);
+                      try {
+                        await onUpdateSettings({ shopPin: newShopPin.trim() });
+                        setNewShopPin('');
+                        setPinSavedMsg(
+                          'Shop PIN saved! Your device stays signed in; other devices will now need the new PIN.'
+                        );
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                    className="rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 px-4 py-2.5 text-xs font-extrabold text-slate-950"
+                  >
+                    Save Shop PIN
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1.5">
+                  Minimum 4 characters. Changing the PIN immediately signs out old devices.
+                </p>
+              </div>
+
+              {pinSavedMsg && (
+                <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 p-3 text-xs font-semibold text-emerald-200">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  {pinSavedMsg}
+                </div>
+              )}
             </div>
           )}
 

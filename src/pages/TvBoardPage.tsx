@@ -18,12 +18,22 @@ import { DEPARTMENT_MAP, DEPARTMENTS } from '../../shared/departments';
 import type { DepartmentId } from '../../shared/types';
 import { usePullBoard } from '../hooks/usePullBoard';
 import { TvPullCard } from '../components/TvPullCard';
+import { CrewSignInModal } from '../components/CrewSignInModal';
 import { sortPullsForBoard } from '../utils/time';
 
 export function TvBoardPage() {
   const { dept } = useParams<{ dept?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { pulls, settings, connected, toggleItem } = usePullBoard();
+  const {
+    pulls,
+    settings,
+    connected,
+    authChecked,
+    pinEnabled,
+    pinAuthorized,
+    verifyAndSavePin,
+    toggleItem,
+  } = usePullBoard();
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [pageIndex, setPageIndex] = useState(0);
@@ -519,6 +529,18 @@ export function TvBoardPage() {
           />
         </div>
       </footer>
+
+      {authChecked && pinEnabled && !pinAuthorized && (
+        <CrewSignInModal
+          currentName=""
+          knownCrewNames={[]}
+          requireName={false}
+          requirePin={true}
+          allowCancel={false}
+          onVerifyPin={verifyAndSavePin}
+          onConfirm={() => {}}
+        />
+      )}
     </div>
   );
 }

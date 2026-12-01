@@ -7,7 +7,7 @@ sub init()
     m.department = loadSetting("department", "all")
     m.rotateMode = (loadSetting("rotateMode", "false") = "true")
 
-    m.rotateOrder = ["audio", "lighting", "video", "staging-rigging", "power-cable", "trucking"]
+    m.rotateOrder = ["audio", "lighting", "video", "staging-rigging", "power-cable", "backline", "trucking"]
     m.rotateIndex = 0
     m.pageIndex = 0
     m.paused = false
@@ -59,6 +59,7 @@ sub init()
         { id: "video", rotate: false, label: "Video Department" },
         { id: "staging-rigging", rotate: false, label: "Staging / Rigging Department" },
         { id: "power-cable", rotate: false, label: "Power / Cable Department" },
+        { id: "backline", rotate: false, label: "Backline Department" },
         { id: "trucking", rotate: false, label: "Trucking Department" }
     ]
 
@@ -343,8 +344,8 @@ sub openDepartmentPicker()
     end if
 
     list = CreateObject("roSGNode", "LabelList")
-    list.itemSize = [620, 68]
-    list.numRows = 8
+    list.itemSize = [620, 62]
+    list.numRows = 9
     list.color = "0xE2E8F0FF"
     list.focusedColor = "0x020617FF"
     list.focusBitmapBlendColor = "0x38BDF8FF"

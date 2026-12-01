@@ -1,5 +1,6 @@
-import express, { type Request, type Response } from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import cors from 'cors';
+import crypto from 'node:crypto';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,6 +10,7 @@ import {
   clearAllPullSheets,
   createPullSheet,
   deletePullSheet,
+  getEffectiveShopPin,
   getPublicSettings,
   getPullSheet,
   listActivity,
@@ -87,9 +89,81 @@ function getLanAddresses(): string[] {
   return addrs.sort((a, b) => score(a) - score(b));
 }
 
+// --- Shop PIN Verification (protects Manager, Hub & all API writes while keeping Roku TVs hands-free) ---
+function pinsMatch(provided: string, expected: string): boolean {
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function getProvidedPin(req: Request): string {
+  const headerPin =
+    typeof req.headers['x-shop-pin'] === 'string' ? req.headers['x-shop-pin'].trim() : '';
+  const queryPin = typeof req.query.pin === 'string' ? req.query.pin.trim() : '';
+  return headerPin || queryPin;
+}
+
+const PUBLIC_API_PATHS = new Set([
+  '/api/health',
+  '/api/auth/status',
+  '/api/auth/verify',
+  '/api/roku/board',
+  '/api/qr',
+]);
+
+app.use((req: Request, res: Response, next: NextFunction) => {
+  if (!req.path.startsWith('/api/')) {
+    next();
+    return;
+  }
+  if (PUBLIC_API_PATHS.has(req.path)) {
+    next();
+    return;
+  }
+  const activePin = getEffectiveShopPin();
+  if (!activePin) {
+    next();
+    return;
+  }
+  const provided = getProvidedPin(req);
+  if (provided && pinsMatch(provided, activePin)) {
+    next();
+    return;
+  }
+  res.status(401).json({ error: 'Shop PIN required', pinRequired: true });
+});
+
 // --- API Routes ---
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, time: new Date().toISOString(), clients: sseClients.size });
+});
+
+app.get('/api/auth/status', (req, res) => {
+  const activePin = getEffectiveShopPin();
+  if (!activePin) {
+    res.json({ pinEnabled: false, authorized: true });
+    return;
+  }
+  const provided = getProvidedPin(req);
+  res.json({
+    pinEnabled: true,
+    authorized: Boolean(provided && pinsMatch(provided, activePin)),
+  });
+});
+
+app.post('/api/auth/verify', (req, res) => {
+  const activePin = getEffectiveShopPin();
+  if (!activePin) {
+    res.json({ ok: true, pinEnabled: false });
+    return;
+  }
+  const candidate = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
+  if (candidate && pinsMatch(candidate, activePin)) {
+    res.json({ ok: true, pinEnabled: true });
+    return;
+  }
+  res.status(401).json({ ok: false, error: 'Incorrect Shop PIN. Please try again.' });
 });
 
 app.get('/api/network-info', (_req, res) => {

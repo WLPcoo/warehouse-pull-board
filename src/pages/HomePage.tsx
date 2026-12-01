@@ -24,11 +24,19 @@ import { usePullBoard } from '../hooks/usePullBoard';
 import { KeepImportModal } from '../components/KeepImportModal';
 import { SettingsModal } from '../components/SettingsModal';
 import { ActivityLogModal } from '../components/ActivityLogModal';
+import { CrewSignInModal } from '../components/CrewSignInModal';
 
 export function HomePage() {
   const {
     pulls,
     activity,
+    knownCrewNames,
+    crewName,
+    shopPin,
+    authChecked,
+    pinEnabled,
+    pinAuthorized,
+    verifyAndSavePin,
     settings,
     networkInfo,
     connected,
@@ -80,6 +88,7 @@ export function HomePage() {
       video: { active: 0, pulling: 0, prepped: 0, overdue: 0 },
       'staging-rigging': { active: 0, pulling: 0, prepped: 0, overdue: 0 },
       'power-cable': { active: 0, pulling: 0, prepped: 0, overdue: 0 },
+      backline: { active: 0, pulling: 0, prepped: 0, overdue: 0 },
       trucking: { active: 0, pulling: 0, prepped: 0, overdue: 0 },
     };
 
@@ -214,7 +223,11 @@ export function HomePage() {
               </p>
             </div>
             <a
-              href="/api/roku/download"
+              href={
+                shopPin
+                  ? `/api/roku/download?pin=${encodeURIComponent(shopPin)}`
+                  : '/api/roku/download'
+              }
               download="roku-pull-board.zip"
               className="shrink-0 inline-flex items-center gap-2 rounded-xl bg-purple-500 hover:bg-purple-400 px-4 py-2.5 text-xs sm:text-sm font-extrabold text-white shadow-lg shadow-purple-950/50"
             >
@@ -243,7 +256,7 @@ export function HomePage() {
         <section className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-extrabold text-white">Department TV Displays</h2>
-            <span className="text-xs text-slate-400">6 Warehouse Departments</span>
+            <span className="text-xs text-slate-400">{DEPARTMENTS.length} Warehouse Departments</span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -537,6 +550,17 @@ export function HomePage() {
             </div>
           </div>
         </div>
+      )}
+      {authChecked && pinEnabled && !pinAuthorized && (
+        <CrewSignInModal
+          currentName={crewName}
+          knownCrewNames={knownCrewNames}
+          requireName={false}
+          requirePin={true}
+          allowCancel={false}
+          onVerifyPin={verifyAndSavePin}
+          onConfirm={() => {}}
+        />
       )}
     </div>
   );

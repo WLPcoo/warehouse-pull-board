@@ -24,31 +24,6 @@ export interface ParsedKeepPreview {
   }>;
 }
 
-const DEFAULT_SETTINGS: BoardSettings = {
-  warehouseName: 'MAIN WAREHOUSE',
-  timeZone: 'America/New_York',
-  tvPageIntervalSeconds: 18,
-  tvRotateIntervalSeconds: 20,
-  hideLoadedAfterHours: 12,
-  tvFontScale: 'normal',
-  tvTouchCheckoff: false,
-  rentman: {
-    enabled: false,
-    hasToken: false,
-    lastSyncedAt: null,
-    lastSyncError: null,
-    autoSyncMinutes: 5,
-    departmentKeywords: {
-      audio: [],
-      lighting: [],
-      video: [],
-      'staging-rigging': [],
-      'power-cable': [],
-      trucking: [],
-    },
-  },
-};
-
 export interface GlobalEventUpdateInput {
   pullIds: string[];
   jobName?: string;
@@ -64,7 +39,35 @@ export interface GlobalEventUpdateInput {
   notesMode?: 'keep' | 'replace' | 'append';
 }
 
+const DEFAULT_SETTINGS: BoardSettings = {
+  warehouseName: 'MAIN WAREHOUSE',
+  timeZone: 'America/New_York',
+  tvPageIntervalSeconds: 18,
+  tvRotateIntervalSeconds: 20,
+  hideLoadedAfterHours: 12,
+  tvFontScale: 'normal',
+  tvTouchCheckoff: false,
+  pinEnabled: false,
+  rentman: {
+    enabled: false,
+    hasToken: false,
+    lastSyncedAt: null,
+    lastSyncError: null,
+    autoSyncMinutes: 5,
+    departmentKeywords: {
+      audio: [],
+      lighting: [],
+      video: [],
+      'staging-rigging': [],
+      'power-cable': [],
+      backline: [],
+      trucking: [],
+    },
+  },
+};
+
 const CREW_STORAGE_KEY = 'pullboard_crew_name';
+const PIN_STORAGE_KEY = 'pullboard_shop_pin';
 
 export function usePullBoard() {
   const [pulls, setPulls] = useState<PullSheet[]>([]);
@@ -77,6 +80,17 @@ export function usePullBoard() {
       return '';
     }
   });
+  const [shopPin, setShopPinState] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem(PIN_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [authChecked, setAuthChecked] = useState(false);
+  const [pinEnabled, setPinEnabled] = useState(false);
+  const [pinAuthorized, setPinAuthorized] = useState(true);
+
   const [settings, setSettings] = useState<BoardSettings>(DEFAULT_SETTINGS);
   const [networkInfo, setNetworkInfo] = useState<NetworkInfo | null>(null);
   const [loading, setLoading] = useState(true);
@@ -90,29 +104,55 @@ export function usePullBoard() {
       if (clean) window.localStorage.setItem(CREW_STORAGE_KEY, clean);
       else window.localStorage.removeItem(CREW_STORAGE_KEY);
     } catch {
-      // ignore storage errors
+      // ignore
     }
   }, []);
 
-  const authHeaders = useCallback((): Record<string, string> => {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (crewName.trim()) {
-      headers['X-Crew-Name'] = crewName.trim();
+  const saveLocalPin = useCallback((nextPin: string) => {
+    const clean = nextPin.trim();
+    setShopPinState(clean);
+    try {
+      if (clean) window.localStorage.setItem(PIN_STORAGE_KEY, clean);
+      else window.localStorage.removeItem(PIN_STORAGE_KEY);
+    } catch {
+      // ignore
     }
-    return headers;
-  }, [crewName]);
+  }, []);
+
+  const authHeaders = useCallback(
+    (includeJson = true, pinOverride?: string): Record<string, string> => {
+      const headers: Record<string, string> = {};
+      if (includeJson) headers['Content-Type'] = 'application/json';
+      if (crewName.trim()) headers['X-Crew-Name'] = crewName.trim();
+      const effectivePin = (pinOverride !== undefined ? pinOverride : shopPin).trim();
+      if (effectivePin) headers['X-Shop-Pin'] = effectivePin;
+      return headers;
+    },
+    [crewName, shopPin]
+  );
+
+  const handleUnauthorized = useCallback((res: Response): boolean => {
+    if (res.status === 401) {
+      setPinEnabled(true);
+      setPinAuthorized(false);
+      return true;
+    }
+    return false;
+  }, []);
 
   const fetchPulls = useCallback(async () => {
-    const res = await fetch('/api/pulls');
+    const res = await fetch('/api/pulls', { headers: authHeaders(false) });
+    if (handleUnauthorized(res)) return;
     if (!res.ok) throw new Error('Failed to load pulls');
     const data = (await res.json()) as { pulls: PullSheet[] };
     setPulls(data.pulls);
     setLastUpdatedAt(new Date().toISOString());
-  }, []);
+  }, [authHeaders, handleUnauthorized]);
 
   const fetchActivity = useCallback(async () => {
     try {
-      const res = await fetch('/api/activity?limit=200');
+      const res = await fetch('/api/activity?limit=200', { headers: authHeaders(false) });
+      if (handleUnauthorized(res)) return;
       if (res.ok) {
         const data = (await res.json()) as {
           activity: ActivityEntry[];
@@ -124,27 +164,55 @@ export function usePullBoard() {
     } catch {
       // ignore
     }
-  }, []);
+  }, [authHeaders, handleUnauthorized]);
 
   const fetchSettings = useCallback(async () => {
-    const res = await fetch('/api/settings');
+    const res = await fetch('/api/settings', { headers: authHeaders(false) });
+    if (handleUnauthorized(res)) return;
     if (!res.ok) throw new Error('Failed to load settings');
     const data = (await res.json()) as { settings: BoardSettings };
     setSettings(data.settings);
-  }, []);
+    setPinEnabled(Boolean(data.settings.pinEnabled));
+  }, [authHeaders, handleUnauthorized]);
 
   const fetchNetworkInfo = useCallback(async () => {
     try {
-      const res = await fetch('/api/network-info');
+      const res = await fetch('/api/network-info', { headers: authHeaders(false) });
       if (res.ok) {
         setNetworkInfo((await res.json()) as NetworkInfo);
       }
     } catch {
       // ignore
     }
-  }, []);
+  }, [authHeaders]);
 
+  // Step 1: Check Shop PIN auth status before loading protected data
   useEffect(() => {
+    let active = true;
+    fetch('/api/auth/status', { headers: authHeaders(false) })
+      .then((res) => res.json())
+      .then((data: { pinEnabled?: boolean; authorized?: boolean }) => {
+        if (!active) return;
+        setPinEnabled(Boolean(data.pinEnabled));
+        setPinAuthorized(data.authorized !== false);
+        setAuthChecked(true);
+      })
+      .catch(() => {
+        if (active) setAuthChecked(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [authHeaders]);
+
+  // Step 2: Once authorized, load board data and open live SSE stream
+  useEffect(() => {
+    if (!authChecked) return;
+    if (pinEnabled && !pinAuthorized) {
+      setLoading(false);
+      return;
+    }
+
     let active = true;
     Promise.all([fetchPulls(), fetchActivity(), fetchSettings(), fetchNetworkInfo()])
       .catch(() => {})
@@ -152,13 +220,15 @@ export function usePullBoard() {
         if (active) setLoading(false);
       });
 
-    // Live SSE connection with automatic reconnect
     let es: EventSource | null = null;
     let reconnectTimer: number | null = null;
 
     const connect = () => {
       if (!active) return;
-      es = new EventSource('/api/events');
+      const sseUrl = shopPin.trim()
+        ? `/api/events?pin=${encodeURIComponent(shopPin.trim())}`
+        : '/api/events';
+      es = new EventSource(sseUrl);
       es.onopen = () => {
         if (active) setConnected(true);
       };
@@ -172,7 +242,7 @@ export function usePullBoard() {
             fetchSettings().catch(() => {});
           }
         } catch {
-          // ignore heartbeats
+          // ignore
         }
       };
       es.onerror = () => {
@@ -185,7 +255,6 @@ export function usePullBoard() {
 
     connect();
 
-    // Safety fallback poll every 60s in case a TV browser drops SSE silently
     const fallbackInterval = window.setInterval(() => {
       fetchPulls().catch(() => {});
       fetchActivity().catch(() => {});
@@ -197,113 +266,168 @@ export function usePullBoard() {
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       window.clearInterval(fallbackInterval);
     };
-  }, [fetchPulls, fetchActivity, fetchSettings, fetchNetworkInfo]);
+  }, [
+    authChecked,
+    pinEnabled,
+    pinAuthorized,
+    shopPin,
+    fetchPulls,
+    fetchActivity,
+    fetchSettings,
+    fetchNetworkInfo,
+  ]);
 
-  const createPull = useCallback(async (input: CreatePullSheetInput) => {
-    const res = await fetch('/api/pulls', {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify(input),
-    });
-    if (!res.ok) throw new Error('Failed to create pull sheet');
-    const data = (await res.json()) as { pull: PullSheet };
-    setPulls((prev) => [...prev, data.pull]);
-    return data.pull;
-  }, [authHeaders]);
+  const verifyAndSavePin = useCallback(
+    async (candidatePin: string): Promise<{ ok: boolean; error?: string }> => {
+      const cleaned = candidatePin.trim();
+      const res = await fetch('/api/auth/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: cleaned }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (res.ok && data.ok) {
+        saveLocalPin(cleaned);
+        setPinAuthorized(true);
+        return { ok: true };
+      }
+      return { ok: false, error: data.error || 'Incorrect Shop PIN.' };
+    },
+    [saveLocalPin]
+  );
 
-  const updatePull = useCallback(async (id: string, patch: UpdatePullSheetInput) => {
-    const res = await fetch(`/api/pulls/${id}`, {
-      method: 'PATCH',
-      headers: authHeaders(),
-      body: JSON.stringify(patch),
-    });
-    if (!res.ok) throw new Error('Failed to update pull sheet');
-    const data = (await res.json()) as { pull: PullSheet };
-    setPulls((prev) => prev.map((p) => (p.id === id ? data.pull : p)));
-    return data.pull;
-  }, [authHeaders]);
-
-  const toggleItem = useCallback(async (sheetId: string, itemId: string) => {
-    const actor = crewName.trim();
-    const nowIso = new Date().toISOString();
-    // Optimistic UI update for instant feedback on warehouse phones/tablets
-    setPulls((prev) =>
-      prev.map((sheet) => {
-        if (sheet.id !== sheetId) return sheet;
-        const nextItems = sheet.items.map((item) =>
-          item.id === itemId
-            ? {
-                ...item,
-                pulled: !item.pulled,
-                pulledBy: !item.pulled ? actor || undefined : undefined,
-                pulledAt: !item.pulled ? nowIso : undefined,
-              }
-            : item
-        );
-        const targetNowPulled = nextItems.find((i) => i.id === itemId)?.pulled;
-        const nextStatus =
-          targetNowPulled && sheet.status === 'to_pull' ? 'pulling' : sheet.status;
-        return { ...sheet, status: nextStatus, items: nextItems };
-      })
-    );
-
-    const res = await fetch(`/api/pulls/${sheetId}/items/${itemId}/toggle`, {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify({ actor }),
-    });
-    if (res.ok) {
+  const createPull = useCallback(
+    async (input: CreatePullSheetInput) => {
+      const res = await fetch('/api/pulls', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify(input),
+      });
+      if (handleUnauthorized(res)) throw new Error('Shop PIN required');
+      if (!res.ok) throw new Error('Failed to create pull sheet');
       const data = (await res.json()) as { pull: PullSheet };
-      setPulls((prev) => prev.map((p) => (p.id === sheetId ? data.pull : p)));
-      fetchActivity().catch(() => {});
-    } else {
-      fetchPulls().catch(() => {});
-    }
-  }, [crewName, authHeaders, fetchPulls, fetchActivity]);
+      setPulls((prev) => [...prev, data.pull]);
+      return data.pull;
+    },
+    [authHeaders, handleUnauthorized]
+  );
 
-  const duplicatePull = useCallback(async (id: string) => {
-    const res = await fetch(`/api/pulls/${id}/duplicate`, {
-      method: 'POST',
-      headers: authHeaders(),
-    });
-    if (!res.ok) throw new Error('Failed to duplicate pull sheet');
-    const data = (await res.json()) as { pull: PullSheet };
-    setPulls((prev) => [...prev, data.pull]);
-    return data.pull;
-  }, [authHeaders]);
+  const updatePull = useCallback(
+    async (id: string, patch: UpdatePullSheetInput) => {
+      const res = await fetch(`/api/pulls/${id}`, {
+        method: 'PATCH',
+        headers: authHeaders(),
+        body: JSON.stringify(patch),
+      });
+      if (handleUnauthorized(res)) throw new Error('Shop PIN required');
+      if (!res.ok) throw new Error('Failed to update pull sheet');
+      const data = (await res.json()) as { pull: PullSheet };
+      setPulls((prev) => prev.map((p) => (p.id === id ? data.pull : p)));
+      return data.pull;
+    },
+    [authHeaders, handleUnauthorized]
+  );
 
-  const autoSplitPull = useCallback(async (id: string) => {
-    const res = await fetch(`/api/pulls/${id}/auto-split`, {
-      method: 'POST',
-      headers: authHeaders(),
-    });
-    if (!res.ok) throw new Error('Failed to auto-split pull sheet');
-    const data = (await res.json()) as {
-      ok: boolean;
-      departmentsCount?: number;
-      pulls: PullSheet[];
-    };
-    await fetchPulls();
-    return data;
-  }, [authHeaders, fetchPulls]);
+  const toggleItem = useCallback(
+    async (sheetId: string, itemId: string) => {
+      const actor = crewName.trim();
+      const nowIso = new Date().toISOString();
+      setPulls((prev) =>
+        prev.map((sheet) => {
+          if (sheet.id !== sheetId) return sheet;
+          const nextItems = sheet.items.map((item) =>
+            item.id === itemId
+              ? {
+                  ...item,
+                  pulled: !item.pulled,
+                  pulledBy: !item.pulled ? actor || undefined : undefined,
+                  pulledAt: !item.pulled ? nowIso : undefined,
+                }
+              : item
+          );
+          const targetNowPulled = nextItems.find((i) => i.id === itemId)?.pulled;
+          const nextStatus =
+            targetNowPulled && sheet.status === 'to_pull' ? 'pulling' : sheet.status;
+          return { ...sheet, status: nextStatus, items: nextItems };
+        })
+      );
 
-  const deletePull = useCallback(async (id: string) => {
-    setPulls((prev) => prev.filter((p) => p.id !== id));
-    const res = await fetch(`/api/pulls/${id}`, {
-      method: 'DELETE',
-      headers: authHeaders(),
-    });
-    if (!res.ok) {
-      fetchPulls().catch(() => {});
-    }
-  }, [authHeaders, fetchPulls]);
+      const res = await fetch(`/api/pulls/${sheetId}/items/${itemId}/toggle`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ actor }),
+      });
+      if (handleUnauthorized(res)) return;
+      if (res.ok) {
+        const data = (await res.json()) as { pull: PullSheet };
+        setPulls((prev) => prev.map((p) => (p.id === sheetId ? data.pull : p)));
+        fetchActivity().catch(() => {});
+      } else {
+        fetchPulls().catch(() => {});
+      }
+    },
+    [crewName, authHeaders, handleUnauthorized, fetchPulls, fetchActivity]
+  );
+
+  const duplicatePull = useCallback(
+    async (id: string) => {
+      const res = await fetch(`/api/pulls/${id}/duplicate`, {
+        method: 'POST',
+        headers: authHeaders(),
+      });
+      if (handleUnauthorized(res)) throw new Error('Shop PIN required');
+      if (!res.ok) throw new Error('Failed to duplicate pull sheet');
+      const data = (await res.json()) as { pull: PullSheet };
+      setPulls((prev) => [...prev, data.pull]);
+      return data.pull;
+    },
+    [authHeaders, handleUnauthorized]
+  );
+
+  const autoSplitPull = useCallback(
+    async (id: string) => {
+      const res = await fetch(`/api/pulls/${id}/auto-split`, {
+        method: 'POST',
+        headers: authHeaders(),
+      });
+      if (handleUnauthorized(res)) throw new Error('Shop PIN required');
+      if (!res.ok) throw new Error('Failed to auto-split pull sheet');
+      const data = (await res.json()) as {
+        ok: boolean;
+        departmentsCount?: number;
+        pulls: PullSheet[];
+      };
+      await fetchPulls();
+      return data;
+    },
+    [authHeaders, handleUnauthorized, fetchPulls]
+  );
+
+  const deletePull = useCallback(
+    async (id: string) => {
+      setPulls((prev) => prev.filter((p) => p.id !== id));
+      const res = await fetch(`/api/pulls/${id}`, {
+        method: 'DELETE',
+        headers: authHeaders(),
+      });
+      if (handleUnauthorized(res)) return;
+      if (!res.ok) {
+        fetchPulls().catch(() => {});
+      }
+    },
+    [authHeaders, handleUnauthorized, fetchPulls]
+  );
 
   const clearActivity = useCallback(async () => {
-    const res = await fetch('/api/activity', { method: 'DELETE' });
+    const res = await fetch('/api/activity', {
+      method: 'DELETE',
+      headers: authHeaders(false),
+    });
+    if (handleUnauthorized(res)) return;
     if (res.ok) {
       setActivity([]);
     }
-  }, []);
+  }, [authHeaders, handleUnauthorized]);
 
   const updateEventGlobal = useCallback(
     async (input: GlobalEventUpdateInput) => {
@@ -312,10 +436,11 @@ export function usePullBoard() {
         headers: authHeaders(),
         body: JSON.stringify(input),
       });
+      if (handleUnauthorized(res)) throw new Error('Shop PIN required');
       if (!res.ok) throw new Error('Failed to update event globally');
       await Promise.all([fetchPulls(), fetchActivity()]);
     },
-    [authHeaders, fetchPulls, fetchActivity]
+    [authHeaders, handleUnauthorized, fetchPulls, fetchActivity]
   );
 
   const deleteEventGlobal = useCallback(
@@ -325,59 +450,96 @@ export function usePullBoard() {
         headers: authHeaders(),
         body: JSON.stringify({ pullIds }),
       });
+      if (handleUnauthorized(res)) throw new Error('Shop PIN required');
       if (!res.ok) throw new Error('Failed to delete event');
       await Promise.all([fetchPulls(), fetchActivity()]);
     },
-    [authHeaders, fetchPulls, fetchActivity]
+    [authHeaders, handleUnauthorized, fetchPulls, fetchActivity]
   );
 
-  const parseKeepText = useCallback(async (text: string): Promise<ParsedKeepPreview> => {
-    const res = await fetch('/api/pulls/parse-keep', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
-    });
-    if (!res.ok) throw new Error('Failed to parse Keep text');
-    return (await res.json()) as ParsedKeepPreview;
-  }, []);
+  const parseKeepText = useCallback(
+    async (text: string): Promise<ParsedKeepPreview> => {
+      const res = await fetch('/api/pulls/parse-keep', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ text }),
+      });
+      if (handleUnauthorized(res)) throw new Error('Shop PIN required');
+      if (!res.ok) throw new Error('Failed to parse Keep text');
+      return (await res.json()) as ParsedKeepPreview;
+    },
+    [authHeaders, handleUnauthorized]
+  );
 
-  const updateBoardSettings = useCallback(async (patch: Record<string, unknown>) => {
-    const res = await fetch('/api/settings', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
-    });
-    if (!res.ok) throw new Error('Failed to update settings');
-    const data = (await res.json()) as { settings: BoardSettings };
-    setSettings(data.settings);
-    return data.settings;
-  }, []);
+  const updateBoardSettings = useCallback(
+    async (patch: Record<string, unknown>) => {
+      const res = await fetch('/api/settings', {
+        method: 'PATCH',
+        headers: authHeaders(),
+        body: JSON.stringify(patch),
+      });
+      if (handleUnauthorized(res)) throw new Error('Shop PIN required');
+      if (!res.ok) throw new Error('Failed to update settings');
+      const data = (await res.json()) as { settings: BoardSettings };
+
+      // Keep the current user signed in if they just set or changed the Shop PIN
+      if (typeof patch.shopPin === 'string') {
+        saveLocalPin(patch.shopPin);
+        setPinEnabled(Boolean(data.settings.pinEnabled));
+        setPinAuthorized(true);
+      }
+
+      setSettings(data.settings);
+      return data.settings;
+    },
+    [authHeaders, handleUnauthorized, saveLocalPin]
+  );
 
   const seedDemo = useCallback(async () => {
-    const res = await fetch('/api/pulls/demo/seed', { method: 'POST' });
+    const res = await fetch('/api/pulls/demo/seed', {
+      method: 'POST',
+      headers: authHeaders(false),
+    });
+    if (handleUnauthorized(res)) return;
     if (res.ok) {
       await fetchPulls();
     }
-  }, [fetchPulls]);
+  }, [authHeaders, handleUnauthorized, fetchPulls]);
 
   const clearAllPulls = useCallback(async () => {
-    const res = await fetch('/api/pulls/all', { method: 'DELETE' });
+    const res = await fetch('/api/pulls/all', {
+      method: 'DELETE',
+      headers: authHeaders(false),
+    });
+    if (handleUnauthorized(res)) return;
     if (res.ok) {
       setPulls([]);
     }
-  }, []);
+  }, [authHeaders, handleUnauthorized]);
 
-  const testRentman = useCallback(async (apiToken?: string) => {
-    const res = await fetch('/api/rentman/test', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(apiToken ? { apiToken } : {}),
-    });
-    return (await res.json()) as { ok: boolean; message: string; projectCount?: number };
-  }, []);
+  const testRentman = useCallback(
+    async (apiToken?: string) => {
+      const res = await fetch('/api/rentman/test', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify(apiToken ? { apiToken } : {}),
+      });
+      if (handleUnauthorized(res)) {
+        return { ok: false, message: 'Shop PIN required' };
+      }
+      return (await res.json()) as { ok: boolean; message: string; projectCount?: number };
+    },
+    [authHeaders, handleUnauthorized]
+  );
 
   const syncRentman = useCallback(async () => {
-    const res = await fetch('/api/rentman/sync', { method: 'POST' });
+    const res = await fetch('/api/rentman/sync', {
+      method: 'POST',
+      headers: authHeaders(false),
+    });
+    if (handleUnauthorized(res)) {
+      return { ok: false, syncedSheets: 0, projectsScanned: 0, message: 'Shop PIN required' };
+    }
     const data = (await res.json()) as {
       ok: boolean;
       syncedSheets: number;
@@ -386,7 +548,7 @@ export function usePullBoard() {
     };
     await Promise.all([fetchPulls(), fetchSettings()]);
     return data;
-  }, [fetchPulls, fetchSettings]);
+  }, [authHeaders, handleUnauthorized, fetchPulls, fetchSettings]);
 
   return {
     pulls,
@@ -394,6 +556,11 @@ export function usePullBoard() {
     knownCrewNames,
     crewName,
     setCrewName,
+    shopPin,
+    authChecked,
+    pinEnabled,
+    pinAuthorized,
+    verifyAndSavePin,
     settings,
     networkInfo,
     loading,

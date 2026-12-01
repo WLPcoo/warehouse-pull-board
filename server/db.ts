@@ -108,6 +108,7 @@ export interface StoredSettings {
   hideLoadedAfterHours: number;
   tvFontScale: 'normal' | 'large' | 'xlarge';
   tvTouchCheckoff: boolean;
+  shopPin: string;
   rentman: RentmanSettings;
 }
 
@@ -123,6 +124,7 @@ const DEFAULT_SETTINGS: StoredSettings = {
   hideLoadedAfterHours: 12,
   tvFontScale: 'normal',
   tvTouchCheckoff: false,
+  shopPin: '',
   rentman: {
     enabled: false,
     apiToken: process.env.RENTMAN_API_TOKEN || '',
@@ -162,6 +164,11 @@ export function getStoredSettings(): StoredSettings {
   }
 }
 
+export function getEffectiveShopPin(): string {
+  const stored = getStoredSettings();
+  return (stored.shopPin || process.env.SHOP_PIN || '').trim();
+}
+
 export function getPublicSettings(): BoardSettings {
   const stored = getStoredSettings();
   const effectiveToken = stored.rentman.apiToken || process.env.RENTMAN_API_TOKEN || '';
@@ -174,6 +181,7 @@ export function getPublicSettings(): BoardSettings {
     hideLoadedAfterHours: stored.hideLoadedAfterHours,
     tvFontScale: stored.tvFontScale,
     tvTouchCheckoff: stored.tvTouchCheckoff,
+    pinEnabled: Boolean(getEffectiveShopPin()),
     rentman: {
       ...rentmanPublic,
       hasToken: Boolean(effectiveToken),
@@ -198,6 +206,8 @@ export function updateSettings(
   const merged: StoredSettings = {
     ...current,
     ...patch,
+    shopPin:
+      patch.shopPin !== undefined ? String(patch.shopPin).trim() : current.shopPin,
     rentman: {
       ...current.rentman,
       ...(patch.rentman || {}),
