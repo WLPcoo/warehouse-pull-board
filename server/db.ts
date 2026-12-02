@@ -9,6 +9,7 @@ import type {
   BoardSettings,
   CreatePullSheetInput,
   DepartmentId,
+  GoogleDriveBackupSettings,
   PullComment,
   PullItem,
   PullPriority,
@@ -136,6 +137,7 @@ export interface StoredSettings {
   tvTouchCheckoff: boolean;
   shopPin: string;
   rentman: RentmanSettings;
+  googleDrive: GoogleDriveBackupSettings;
 }
 
 const DEFAULT_KEYWORDS = Object.fromEntries(
@@ -158,6 +160,15 @@ const DEFAULT_SETTINGS: StoredSettings = {
     lastSyncError: null,
     autoSyncMinutes: 5,
     departmentKeywords: DEFAULT_KEYWORDS,
+  },
+  googleDrive: {
+    enabled: Boolean(process.env.GOOGLE_DRIVE_WEBHOOK_URL),
+    webAppUrl: process.env.GOOGLE_DRIVE_WEBHOOK_URL || '',
+    secret: process.env.GOOGLE_DRIVE_WEBHOOK_SECRET || '',
+    folderId: process.env.GOOGLE_DRIVE_FOLDER_ID || '17JaIoirbX-_RJ2xhedkXfpn4axAF5H6s',
+    autoBackupHours: 24,
+    lastBackedUpAt: null,
+    lastBackupError: null,
   },
 };
 
@@ -184,6 +195,10 @@ export function getStoredSettings(): StoredSettings {
           ...(parsed.rentman?.departmentKeywords || {}),
         },
       },
+      googleDrive: {
+        ...DEFAULT_SETTINGS.googleDrive,
+        ...(parsed.googleDrive || {}),
+      },
     };
   } catch {
     return structuredClone(DEFAULT_SETTINGS);
@@ -198,7 +213,12 @@ export function getEffectiveShopPin(): string {
 export function getPublicSettings(): BoardSettings {
   const stored = getStoredSettings();
   const effectiveToken = stored.rentman.apiToken || process.env.RENTMAN_API_TOKEN || '';
+  const effectiveDriveSecret =
+    stored.googleDrive.secret || process.env.GOOGLE_DRIVE_WEBHOOK_SECRET || '';
+  const effectiveDriveUrl =
+    stored.googleDrive.webAppUrl || process.env.GOOGLE_DRIVE_WEBHOOK_URL || '';
   const { apiToken: _hidden, ...rentmanPublic } = stored.rentman;
+  const { secret: _hiddenSecret, ...drivePublic } = stored.googleDrive;
   return {
     warehouseName: stored.warehouseName,
     timeZone: stored.timeZone || 'America/New_York',
@@ -212,6 +232,11 @@ export function getPublicSettings(): BoardSettings {
       ...rentmanPublic,
       hasToken: Boolean(effectiveToken),
     },
+    googleDrive: {
+      ...drivePublic,
+      webAppUrl: effectiveDriveUrl,
+      hasSecret: Boolean(effectiveDriveSecret),
+    },
   };
 }
 
@@ -224,8 +249,9 @@ export function saveStoredSettings(next: StoredSettings): StoredSettings {
 }
 
 export function updateSettings(
-  patch: Partial<Omit<StoredSettings, 'rentman'>> & {
+  patch: Partial<Omit<StoredSettings, 'rentman' | 'googleDrive'>> & {
     rentman?: Partial<RentmanSettings>;
+    googleDrive?: Partial<GoogleDriveBackupSettings>;
   }
 ): BoardSettings {
   const current = getStoredSettings();
@@ -246,6 +272,14 @@ export function updateSettings(
         ...current.rentman.departmentKeywords,
         ...(patch.rentman?.departmentKeywords || {}),
       },
+    },
+    googleDrive: {
+      ...current.googleDrive,
+      ...(patch.googleDrive || {}),
+      secret:
+        patch.googleDrive && patch.googleDrive.secret !== undefined
+          ? patch.googleDrive.secret
+          : current.googleDrive.secret,
     },
   };
   saveStoredSettings(merged);

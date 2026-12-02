@@ -3,8 +3,11 @@ import {
   Archive,
   ArchiveRestore,
   CheckCircle2,
+  CloudDownload,
+  CloudUpload,
   DatabaseBackup,
   Download,
+  ExternalLink,
   FileSpreadsheet,
   Flag,
   HardDriveDownload,
@@ -14,7 +17,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { DEPARTMENT_MAP, DEPARTMENTS, STATUS_MAP } from '../../shared/departments';
-import type { DepartmentId, PullSheet } from '../../shared/types';
+import type { DepartmentId, DriveBackupFile, PullSheet } from '../../shared/types';
 
 interface AuditRecordsModalProps {
   shopPin: string;
@@ -41,6 +44,9 @@ export function AuditRecordsModal({
 }: AuditRecordsModalProps) {
   const [records, setRecords] = useState<PullSheet[]>([]);
   const [snapshots, setSnapshots] = useState<SnapshotInfo[]>([]);
+  const [driveFiles, setDriveFiles] = useState<DriveBackupFile[]>([]);
+  const [driveConfigured, setDriveConfigured] = useState(false);
+  const [driveBusy, setDriveBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [scope, setScope] = useState<'all' | 'archived' | 'active' | 'flagged'>('all');
@@ -54,16 +60,61 @@ export function AuditRecordsModal({
   const loadData = async () => {
     setLoading(true);
     try {
-      const [allPulls, snapRes] = await Promise.all([
+      const [allPulls, snapRes, driveRes] = await Promise.all([
         fetchAllRecords(),
         fetch('/api/backup/snapshots', { headers: authHeader })
           .then((r) => (r.ok ? r.json() : { snapshots: [] }))
           .catch(() => ({ snapshots: [] })),
+        fetch('/api/backup/drive/list', { headers: authHeader })
+          .then((r) => (r.ok ? r.json() : { ok: false, files: [] }))
+          .catch(() => ({ ok: false, files: [] })),
       ]);
       setRecords(allPulls);
       setSnapshots((snapRes as { snapshots?: SnapshotInfo[] }).snapshots || []);
+      const dRes = driveRes as { ok?: boolean; files?: DriveBackupFile[] };
+      setDriveConfigured(Boolean(dRes.ok));
+      setDriveFiles(dRes.files || []);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleBackupToDriveNow = async () => {
+    setDriveBusy(true);
+    setStatusMsg(null);
+    try {
+      const res = await fetch('/api/backup/drive/upload', {
+        method: 'POST',
+        headers: authHeader,
+      });
+      const data = (await res.json()) as { ok: boolean; message: string };
+      setStatusMsg(data.message);
+      if (data.ok) await loadData();
+    } finally {
+      setDriveBusy(false);
+    }
+  };
+
+  const handleRestoreFromDrive = async (file: DriveBackupFile) => {
+    if (
+      !window.confirm(
+        `Restore pull sheets & crew history from Google Drive file "${file.name}"?`
+      )
+    ) {
+      return;
+    }
+    setDriveBusy(true);
+    setStatusMsg(null);
+    try {
+      const res = await fetch(`/api/backup/drive/restore/${encodeURIComponent(file.id)}`, {
+        method: 'POST',
+        headers: authHeader,
+      });
+      const data = (await res.json()) as { ok: boolean; message: string };
+      setStatusMsg(data.message);
+      if (data.ok) await loadData();
+    } finally {
+      setDriveBusy(false);
     }
   };
 
@@ -196,6 +247,18 @@ export function AuditRecordsModal({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {driveConfigured && (
+              <button
+                type="button"
+                disabled={driveBusy}
+                onClick={handleBackupToDriveNow}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 px-3 py-2 text-xs font-extrabold text-slate-950"
+                title="Upload today's JSON backup + Audit CSV to Google Drive (Work / Pulls Backup)"
+              >
+                <CloudUpload className="h-3.5 w-3.5" />
+                {driveBusy ? 'Syncing Drive...' : 'Back Up to Drive'}
+              </button>
+            )}
             <button
               type="button"
               onClick={handleSnapshotNow}
@@ -423,6 +486,79 @@ export function AuditRecordsModal({
               );
             })
           )}
+
+          {/* Google Drive Backups (Work / Pulls Backup) */}
+          <div className="rounded-2xl border border-sky-500/35 bg-sky-950/20 p-4 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-sky-300">
+                Google Drive Backups (Work / Pulls Backup)
+              </div>
+              {driveConfigured ? (
+                <button
+                  type="button"
+                  disabled={driveBusy}
+                  onClick={handleBackupToDriveNow}
+                  className="inline-flex items-center gap-1 rounded-lg bg-sky-500/20 border border-sky-400/40 hover:bg-sky-500/30 px-2.5 py-1 text-[11px] font-bold text-sky-200"
+                >
+                  <CloudUpload className="h-3 w-3" />
+                  Sync Backup to Drive Now
+                </button>
+              ) : (
+                <span className="text-[11px] text-slate-400">
+                  Configure under Settings → Google Drive to enable automatic Drive backups &amp; 1-click restore.
+                </span>
+              )}
+            </div>
+
+            {driveConfigured && driveFiles.length === 0 && (
+              <p className="text-xs text-slate-400">
+                Connected to Google Drive! Click “Sync Backup to Drive Now” to save your first backup.
+              </p>
+            )}
+
+            {driveFiles.length > 0 && (
+              <div className="space-y-1.5">
+                {driveFiles.slice(0, 12).map((f) => {
+                  const isJson = f.name.toLowerCase().endsWith('.json');
+                  return (
+                    <div
+                      key={f.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/90 px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-mono font-bold text-white truncate">{f.name}</div>
+                        <div className="text-[11px] text-slate-400">
+                          {formatDateTime(f.modifiedAt)} • {(f.sizeBytes / 1024).toFixed(1)} KB
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {isJson && (
+                          <button
+                            type="button"
+                            disabled={driveBusy}
+                            onClick={() => handleRestoreFromDrive(f)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 px-2.5 py-1 text-[11px] font-extrabold text-slate-950"
+                          >
+                            <CloudDownload className="h-3 w-3" />
+                            Restore from Drive
+                          </button>
+                        )}
+                        <a
+                          href={f.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 hover:bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-sky-300"
+                        >
+                          Open in Drive
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
           {/* Automated Server Daily Snapshots Footer */}
           {snapshots.length > 0 && (

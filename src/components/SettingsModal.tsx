@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import {
   CheckCircle2,
+  CloudUpload,
+  Copy,
   Database,
+  ExternalLink,
   Link2,
   Lock,
   RefreshCw,
@@ -18,6 +21,7 @@ import type { BoardSettings, DepartmentId } from '../../shared/types';
 
 interface SettingsModalProps {
   settings: BoardSettings;
+  shopPin?: string;
   onUpdateSettings: (patch: Record<string, unknown>) => Promise<unknown>;
   onParseKeep?: (
     text: string,
@@ -32,6 +36,7 @@ interface SettingsModalProps {
 
 export function SettingsModal({
   settings,
+  shopPin = '',
   onUpdateSettings,
   onParseKeep,
   onTestRentman,
@@ -40,7 +45,7 @@ export function SettingsModal({
   onClearAll,
   onClose,
 }: SettingsModalProps) {
-  const [tab, setTab] = useState<'tv' | 'routing' | 'security' | 'rentman' | 'data'>('tv');
+  const [tab, setTab] = useState<'tv' | 'routing' | 'security' | 'drive' | 'rentman' | 'data'>('tv');
   const [warehouseName, setWarehouseName] = useState(settings.warehouseName);
   const [timeZone, setTimeZone] = useState(settings.timeZone || 'America/New_York');
   const [tvFontScale, setTvFontScale] = useState(settings.tvFontScale);
@@ -52,6 +57,16 @@ export function SettingsModal({
   // Security / Shop PIN state
   const [newShopPin, setNewShopPin] = useState('');
   const [pinSavedMsg, setPinSavedMsg] = useState<string | null>(null);
+
+  // Google Drive Backup state
+  const [driveUrl, setDriveUrl] = useState(settings.googleDrive?.webAppUrl || '');
+  const [driveSecret, setDriveSecret] = useState('');
+  const [driveFolderId, setDriveFolderId] = useState(
+    settings.googleDrive?.folderId || '17JaIoirbX-_RJ2xhedkXfpn4axAF5H6s'
+  );
+  const [driveEnabled, setDriveEnabled] = useState(Boolean(settings.googleDrive?.enabled));
+  const [driveStatus, setDriveStatus] = useState<{ ok: boolean; message: string } | null>(null);
+  const [copiedScript, setCopiedScript] = useState(false);
 
   // Rentman & Auto-Split Routing state
   const [rentmanToken, setRentmanToken] = useState('');
@@ -232,6 +247,17 @@ export function SettingsModal({
           >
             <Lock className="h-3.5 w-3.5" />
             Shop PIN
+          </button>
+          <button
+            onClick={() => setTab('drive')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold border-b-2 transition-colors ${
+              tab === 'drive'
+                ? 'border-sky-400 text-sky-300'
+                : 'border-transparent text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <CloudUpload className="h-3.5 w-3.5" />
+            Google Drive
           </button>
           <button
             onClick={() => setTab('rentman')}
@@ -563,6 +589,227 @@ export function SettingsModal({
                   {pinSavedMsg}
                 </div>
               )}
+            </div>
+          )}
+
+          {tab === 'drive' && (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-sky-500/35 bg-sky-500/10 p-3.5 text-xs text-sky-100 leading-relaxed flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <strong>Google Drive Auto-Backup:</strong> Automatically saves daily{' '}
+                  <code>.json</code> backups + <code>.csv</code> pull audit sheets to your{' '}
+                  <strong>Work / Pulls Backup</strong> folder, and lets you restore from Drive in 1
+                  click.
+                </div>
+                <a
+                  href={`https://drive.google.com/drive/folders/${encodeURIComponent(driveFolderId)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/20 hover:bg-sky-500/30 px-2.5 py-1.5 font-bold text-sky-200"
+                >
+                  Open Drive Folder
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+
+              <label className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 cursor-pointer">
+                <div>
+                  <div className="text-sm font-bold text-white">Enable Automatic Daily Drive Backups</div>
+                  <div className="text-xs text-slate-400">
+                    Uploads both pullboard-backup-YYYY-MM-DD.json and pull-audit-YYYY-MM-DD.csv daily.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={driveEnabled}
+                  onChange={(e) => setDriveEnabled(e.target.checked)}
+                  className="h-5 w-5 accent-sky-500"
+                />
+              </label>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  Google Apps Script Web App URL
+                </label>
+                <input
+                  value={driveUrl}
+                  onChange={(e) => setDriveUrl(e.target.value)}
+                  placeholder="https://script.google.com/macros/s/.../exec"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-xs text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                      Bridge Secret Key
+                    </label>
+                    <span
+                      className={`text-[11px] font-bold ${
+                        settings.googleDrive?.hasSecret ? 'text-emerald-400' : 'text-slate-500'
+                      }`}
+                    >
+                      {settings.googleDrive?.hasSecret ? '● Saved' : '○ Not set'}
+                    </span>
+                  </div>
+                  <input
+                    type="password"
+                    value={driveSecret}
+                    onChange={(e) => setDriveSecret(e.target.value)}
+                    placeholder={
+                      settings.googleDrive?.hasSecret
+                        ? '•••••••• (enter to replace)'
+                        : 'Same secret as in Apps Script'
+                    }
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
+                    Drive Folder ID (Work / Pulls Backup)
+                  </label>
+                  <input
+                    value={driveFolderId}
+                    onChange={(e) => setDriveFolderId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-sky-400 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    setDriveStatus(null);
+                    try {
+                      await onUpdateSettings({
+                        googleDrive: {
+                          enabled: driveEnabled,
+                          webAppUrl: driveUrl.trim(),
+                          folderId: driveFolderId.trim(),
+                          ...(driveSecret.trim() ? { secret: driveSecret.trim() } : {}),
+                        },
+                      });
+                      setDriveSecret('');
+                      setDriveStatus({ ok: true, message: 'Google Drive settings saved.' });
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  className="rounded-xl bg-slate-100 hover:bg-white px-4 py-2 text-xs font-extrabold text-slate-950"
+                >
+                  Save Drive Settings
+                </button>
+
+                <button
+                  type="button"
+                  disabled={busy || !driveUrl.trim()}
+                  onClick={async () => {
+                    setBusy(true);
+                    setDriveStatus(null);
+                    try {
+                      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+                      if (shopPin) headers['X-Shop-Pin'] = shopPin;
+                      const res = await fetch('/api/backup/drive/test', {
+                        method: 'POST',
+                        headers,
+                        body: JSON.stringify({
+                          webAppUrl: driveUrl.trim(),
+                          folderId: driveFolderId.trim(),
+                          ...(driveSecret.trim() ? { secret: driveSecret.trim() } : {}),
+                        }),
+                      });
+                      const data = (await res.json()) as { ok: boolean; message: string };
+                      setDriveStatus(data);
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  className="rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 px-3.5 py-2 text-xs font-bold text-slate-200"
+                >
+                  Test Connection
+                </button>
+
+                <button
+                  type="button"
+                  disabled={busy || !driveUrl.trim()}
+                  onClick={async () => {
+                    setBusy(true);
+                    setDriveStatus(null);
+                    try {
+                      await onUpdateSettings({
+                        googleDrive: {
+                          enabled: true,
+                          webAppUrl: driveUrl.trim(),
+                          folderId: driveFolderId.trim(),
+                          ...(driveSecret.trim() ? { secret: driveSecret.trim() } : {}),
+                        },
+                      });
+                      setDriveEnabled(true);
+                      setDriveSecret('');
+                      const headers: Record<string, string> = {};
+                      if (shopPin) headers['X-Shop-Pin'] = shopPin;
+                      const res = await fetch('/api/backup/drive/upload', {
+                        method: 'POST',
+                        headers,
+                      });
+                      const data = (await res.json()) as { ok: boolean; message: string };
+                      setDriveStatus(data);
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-40 px-4 py-2 text-xs font-extrabold text-slate-950"
+                >
+                  <CloudUpload className="h-3.5 w-3.5" />
+                  Back Up to Drive Now
+                </button>
+              </div>
+
+              {driveStatus && (
+                <div
+                  className={`flex items-start gap-2 rounded-xl border p-3 text-xs font-semibold ${
+                    driveStatus.ok
+                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
+                      : 'border-rose-500/40 bg-rose-500/15 text-rose-200'
+                  }`}
+                >
+                  {driveStatus.ok ? (
+                    <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+                  ) : (
+                    <XCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                  )}
+                  <span>{driveStatus.message}</span>
+                </div>
+              )}
+
+              {settings.googleDrive?.lastBackedUpAt && (
+                <p className="text-xs text-slate-400">
+                  Last Drive backup: {new Date(settings.googleDrive.lastBackedUpAt).toLocaleString()}
+                </p>
+              )}
+
+              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 flex items-center justify-between gap-2 text-xs text-slate-400">
+                <span>Need the Apps Script code for script.google.com?</span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const secretPlaceholder = driveSecret.trim() || 'CHANGE-ME-TO-A-SECRET-KEY';
+                    const code = `var DEFAULT_FOLDER_ID = '${driveFolderId.trim()}';\nvar SECRET_TOKEN = '${secretPlaceholder}';\nfunction jsonOut(obj){return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);}\nfunction doPost(e){try{var d=JSON.parse(e.postData.contents||'{}');if(SECRET_TOKEN&&d.secret!==SECRET_TOKEN)return jsonOut({ok:false,error:'Invalid secret'});var folder=DriveApp.getFolderById(d.folderId||DEFAULT_FOLDER_ID);if(d.action==='ping'){var c=0,it=folder.getFiles();while(it.hasNext()){it.next();c++;}return jsonOut({ok:true,folderName:folder.getName(),fileCount:c});}if(d.action==='upload'){var ex=folder.getFilesByName(d.filename);var f=ex.hasNext()?ex.next():folder.createFile(d.filename,d.content,d.mimeType);if(ex.hasNext===undefined||f.getSize()>=0)f.setContent(d.content);return jsonOut({ok:true,id:f.getId(),name:f.getName(),url:f.getUrl()});}if(d.action==='list'){var out=[],it2=folder.getFiles();while(it2.hasNext()){var f2=it2.next();out.push({id:f2.getId(),name:f2.getName(),mimeType:f2.getMimeType(),sizeBytes:f2.getSize(),modifiedAt:f2.getLastUpdated().toISOString(),url:f2.getUrl()});}out.sort(function(a,b){return a.modifiedAt<b.modifiedAt?1:-1;});return jsonOut({ok:true,files:out.slice(0,60)});}if(d.action==='download'){var t=DriveApp.getFileById(d.fileId);return jsonOut({ok:true,id:t.getId(),name:t.getName(),content:t.getBlob().getDataAsString('UTF-8')});}return jsonOut({ok:false,error:'Unknown action'});}catch(err){return jsonOut({ok:false,error:String(err)});}}`;
+                    await navigator.clipboard.writeText(code).catch(() => {});
+                    setCopiedScript(true);
+                    window.setTimeout(() => setCopiedScript(false), 2500);
+                  }}
+                  className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 font-bold text-sky-300"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  {copiedScript ? 'Copied Script!' : 'Copy Apps Script'}
+                </button>
+              </div>
             </div>
           )}
 

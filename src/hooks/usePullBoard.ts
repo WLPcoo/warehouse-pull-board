@@ -64,6 +64,15 @@ const DEFAULT_SETTINGS: BoardSettings = {
       trucking: [],
     },
   },
+  googleDrive: {
+    enabled: false,
+    webAppUrl: '',
+    hasSecret: false,
+    folderId: '17JaIoirbX-_RJ2xhedkXfpn4axAF5H6s',
+    autoBackupHours: 24,
+    lastBackedUpAt: null,
+    lastBackupError: null,
+  },
 };
 
 const CREW_STORAGE_KEY = 'pullboard_crew_name';

@@ -117,6 +117,25 @@ export interface RentmanSettings {
   departmentKeywords: Record<DepartmentId, string[]>;
 }
 
+export interface GoogleDriveBackupSettings {
+  enabled: boolean;
+  webAppUrl: string;
+  secret: string;
+  folderId: string;
+  autoBackupHours: number;
+  lastBackedUpAt?: string | null;
+  lastBackupError?: string | null;
+}
+
+export interface DriveBackupFile {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  modifiedAt: string;
+  url: string;
+}
+
 export interface BoardSettings {
   warehouseName: string;
   timeZone: string;
@@ -127,6 +146,7 @@ export interface BoardSettings {
   tvTouchCheckoff: boolean;
   pinEnabled: boolean;
   rentman: Omit<RentmanSettings, 'apiToken'> & { hasToken: boolean };
+  googleDrive: Omit<GoogleDriveBackupSettings, 'secret'> & { hasSecret: boolean };
 }
 
 export interface NetworkInfo {

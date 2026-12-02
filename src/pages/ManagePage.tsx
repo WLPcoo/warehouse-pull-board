@@ -930,6 +930,7 @@ export function ManagePage() {
       {settingsOpen && (
         <SettingsModal
           settings={settings}
+          shopPin={shopPin}
           onUpdateSettings={updateBoardSettings}
           onParseKeep={parseKeepText}
           onTestRentman={testRentman}

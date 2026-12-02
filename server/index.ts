@@ -39,6 +39,12 @@ import {
 import { parseKeepText } from './keepParser.ts';
 import { classifyItemDepartment } from './classifier.ts';
 import { syncFromRentman, testRentmanConnection } from './adapters/rentmanAdapter.ts';
+import {
+  backupToGoogleDriveNow,
+  listGoogleDriveBackups,
+  restoreFromGoogleDriveFile,
+  testGoogleDriveConnection,
+} from './adapters/googleDriveAdapter.ts';
 import { buildRokuBoardPayload } from './rokuPayload.ts';
 import { DEPARTMENTS } from '../shared/departments.ts';
 import type { CreatePullSheetInput, DepartmentId, UpdatePullSheetInput } from '../shared/types.ts';
@@ -55,18 +61,25 @@ app.use(express.json({ limit: '2mb' }));
 seedDemoDataIfEmpty();
 
 // Automatic daily rotating JSON backups saved to DATA_DIR/backups (14-day retention)
-try {
-  writeDailyBackupSnapshot();
-} catch {
-  // ignore startup backup errors
-}
-setInterval(() => {
+// + automatic daily Google Drive backup whenever Google Drive bridge is enabled
+async function runScheduledBackups() {
   try {
     writeDailyBackupSnapshot();
   } catch {
-    // ignore scheduled backup errors
+    // ignore local snapshot errors
   }
-}, 24 * 3600 * 1000);
+  try {
+    const settings = getPublicSettings();
+    if (settings.googleDrive.enabled && settings.googleDrive.webAppUrl) {
+      await backupToGoogleDriveNow();
+    }
+  } catch {
+    // ignore scheduled Drive errors
+  }
+}
+
+runScheduledBackups();
+setInterval(runScheduledBackups, 24 * 3600 * 1000);
 
 // --- Server-Sent Events (SSE) for instant live TV sync ---
 const sseClients = new Set<Response>();
@@ -330,6 +343,40 @@ app.post('/api/backup/restore', (req, res) => {
   const result = restoreFromBackupPayload(body as any);
   broadcastEvent('pulls_updated');
   res.json({ ok: true, ...result });
+});
+
+// --- Google Drive Backup & Restore Bridge Endpoints ---
+app.post('/api/backup/drive/test', async (req, res) => {
+  const { webAppUrl, secret, folderId } = (req.body || {}) as {
+    webAppUrl?: string;
+    secret?: string;
+    folderId?: string;
+  };
+  const result = await testGoogleDriveConnection({
+    ...(webAppUrl ? { webAppUrl } : {}),
+    ...(secret ? { secret } : {}),
+    ...(folderId ? { folderId } : {}),
+  });
+  res.json(result);
+});
+
+app.post('/api/backup/drive/upload', async (_req, res) => {
+  const result = await backupToGoogleDriveNow();
+  broadcastEvent('settings_updated');
+  res.json(result);
+});
+
+app.get('/api/backup/drive/list', async (_req, res) => {
+  const result = await listGoogleDriveBackups();
+  res.json(result);
+});
+
+app.post('/api/backup/drive/restore/:fileId', async (req, res) => {
+  const result = await restoreFromGoogleDriveFile(req.params.fileId);
+  if (result.ok) {
+    broadcastEvent('pulls_updated');
+  }
+  res.json(result);
 });
 
 app.post('/api/pulls', (req, res) => {
