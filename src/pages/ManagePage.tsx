@@ -4,15 +4,19 @@ import {
   Activity,
   AlertTriangle,
   Check,
+  CheckCircle2,
   ClipboardPaste,
   Clock,
   Copy,
   Edit3,
   ExternalLink,
+  Flag,
   Globe,
   Home,
+  MessageSquarePlus,
   Plus,
   Search,
+  Send,
   Settings,
   Split,
   StickyNote,
@@ -65,6 +69,9 @@ export function ManagePage() {
     deletePull,
     updateEventGlobal,
     deleteEventGlobal,
+    addComment,
+    resolveComment,
+    deleteComment,
     clearActivity,
     parseKeepText,
     updateBoardSettings,
@@ -82,8 +89,10 @@ export function ManagePage() {
       : 'all';
 
   const [deptFilter, setDeptFilterState] = useState<DepartmentId | 'all'>(initialDept);
-  const [statusFilter, setStatusFilter] = useState<PullStatus | 'active' | 'all'>('active');
+  const [statusFilter, setStatusFilter] = useState<PullStatus | 'active' | 'flagged' | 'all'>('active');
   const [search, setSearch] = useState('');
+  const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
+  const [postingCommentId, setPostingCommentId] = useState<string | null>(null);
 
   useEffect(() => {
     const param = searchParams.get('dept');
@@ -120,13 +129,49 @@ export function ManagePage() {
     return map;
   }, [groupedEvents]);
 
+  const openFlags = useMemo(() => {
+    const list: Array<{
+      sheet: PullSheet;
+      comment: NonNullable<PullSheet['comments']>[number];
+    }> = [];
+    for (const sheet of pulls) {
+      for (const comment of sheet.comments || []) {
+        if (comment.flagged && !comment.resolved) {
+          list.push({ sheet, comment });
+        }
+      }
+    }
+    return list.sort(
+      (a, b) => Date.parse(b.comment.createdAt) - Date.parse(a.comment.createdAt)
+    );
+  }, [pulls]);
+
+  const submitFloorComment = async (sheetId: string, flagged: boolean) => {
+    const text = (commentDrafts[sheetId] || '').trim();
+    if (!text) return;
+    setPostingCommentId(sheetId);
+    try {
+      await addComment(sheetId, text, flagged);
+      setCommentDrafts((prev) => ({ ...prev, [sheetId]: '' }));
+    } finally {
+      setPostingCommentId(null);
+    }
+  };
+
   const filteredPulls = useMemo(() => {
     const q = search.trim().toLowerCase();
     return [...pulls]
       .filter((p) => {
         if (deptFilter !== 'all' && p.department !== deptFilter) return false;
         if (statusFilter === 'active' && p.status === 'loaded') return false;
-        if (statusFilter !== 'active' && statusFilter !== 'all' && p.status !== statusFilter) {
+        if (statusFilter === 'flagged') {
+          const hasFlag = (p.comments || []).some((c) => c.flagged && !c.resolved);
+          if (!hasFlag) return false;
+        } else if (
+          statusFilter !== 'active' &&
+          statusFilter !== 'all' &&
+          p.status !== statusFilter
+        ) {
           return false;
         }
         if (q) {
@@ -138,6 +183,7 @@ export function ManagePage() {
             p.dockBay,
             p.notes,
             ...p.items.map((i) => i.name),
+            ...(p.comments || []).map((c) => `${c.author} ${c.message}`),
           ]
             .filter(Boolean)
             .join(' ')
@@ -283,6 +329,65 @@ export function ManagePage() {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 sm:px-6 py-5 space-y-5">
+        {/* Live Manager Flag Alert Banner */}
+        {openFlags.length > 0 && (
+          <section className="rounded-2xl border border-rose-500/60 bg-rose-950/35 p-4 space-y-3 shadow-lg shadow-rose-950/30">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-rose-200">
+                <Flag className="h-5 w-5 text-rose-400" />
+                <h2 className="text-sm sm:text-base font-black uppercase tracking-wider">
+                  {openFlags.length} Floor Flag{openFlags.length === 1 ? '' : 's'} — Manager Attention Needed
+                </h2>
+              </div>
+              <button
+                onClick={() => setStatusFilter(statusFilter === 'flagged' ? 'active' : 'flagged')}
+                className="rounded-lg border border-rose-400/40 bg-rose-500/20 hover:bg-rose-500/30 px-2.5 py-1 text-xs font-bold text-rose-100"
+              >
+                {statusFilter === 'flagged' ? 'Show All Active' : 'Filter Flagged Cards'}
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {openFlags.map(({ sheet, comment }) => {
+                const dept = DEPARTMENT_MAP[sheet.department];
+                return (
+                  <div
+                    key={comment.id}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-rose-500/35 bg-slate-950/80 px-3.5 py-2.5"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-extrabold ${dept.badgeBg} ${dept.badgeText}`}
+                        >
+                          {dept.name}
+                        </span>
+                        <span className="font-extrabold text-white">{sheet.jobName}</span>
+                        <span className="text-slate-500">•</span>
+                        <span className="font-bold text-rose-300">{comment.author}</span>
+                        <span className="font-mono text-[11px] text-slate-400">
+                          {new Date(comment.createdAt).toLocaleTimeString([], {
+                            hour: 'numeric',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      </div>
+                      <p className="text-sm font-semibold text-rose-100">{comment.message}</p>
+                    </div>
+                    <button
+                      onClick={() => resolveComment(sheet.id, comment.id, true)}
+                      className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 px-3 py-1.5 text-xs font-extrabold text-slate-950"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Resolve Flag
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         {/* Department Filter Pills */}
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -327,6 +432,9 @@ export function ManagePage() {
             {(
               [
                 { id: 'active', label: 'Active (Open)' },
+                ...(openFlags.length > 0
+                  ? [{ id: 'flagged' as const, label: `🚩 Flagged (${openFlags.length})` }]
+                  : []),
                 { id: 'to_pull', label: 'To Pull' },
                 { id: 'pulling', label: 'Pulling' },
                 { id: 'prepped', label: 'QC / Prepped' },
@@ -395,11 +503,17 @@ export function ManagePage() {
               const pct = pull.items.length
                 ? Math.round((pulledCount / pull.items.length) * 100)
                 : 0;
+              const cardComments = pull.comments || [];
+              const cardOpenFlags = cardComments.filter((c) => c.flagged && !c.resolved);
 
               return (
                 <div
                   key={pull.id}
-                  className="flex flex-col rounded-2xl border border-slate-800 bg-slate-900/90 overflow-hidden shadow-lg"
+                  className={`flex flex-col rounded-2xl border bg-slate-900/90 overflow-hidden shadow-lg ${
+                    cardOpenFlags.length > 0
+                      ? 'border-rose-500/70 shadow-rose-950/30'
+                      : 'border-slate-800'
+                  }`}
                 >
                   <div className="h-1.5 w-full" style={{ backgroundColor: dept.accentHex }} />
 
@@ -423,6 +537,12 @@ export function ManagePage() {
                             <span className="inline-flex items-center gap-1 rounded bg-rose-500/20 border border-rose-500/50 px-1.5 py-0.5 text-[11px] font-extrabold text-rose-200">
                               <AlertTriangle className="h-3 w-3" />
                               URGENT
+                            </span>
+                          )}
+                          {cardOpenFlags.length > 0 && (
+                            <span className="inline-flex items-center gap-1 rounded bg-rose-500 px-2 py-0.5 text-[11px] font-black text-white">
+                              <Flag className="h-3 w-3" />
+                              {cardOpenFlags.length} FLAG{cardOpenFlags.length === 1 ? '' : 'S'}
                             </span>
                           )}
                           {pull.source === 'keep_import' && (
@@ -631,11 +751,125 @@ export function ManagePage() {
                   </div>
 
                   {pull.notes && (
-                    <div className="mx-3.5 mb-3.5 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 flex items-start gap-2">
+                    <div className="mx-3.5 mb-3 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 flex items-start gap-2">
                       <StickyNote className="h-4 w-4 text-amber-300 shrink-0 mt-0.5" />
                       <p className="text-xs font-medium text-amber-100">{pull.notes}</p>
                     </div>
                   )}
+
+                  {/* Floor Crew Comments & Manager Flag Section */}
+                  <div className="border-t border-slate-800/90 bg-slate-950/50 p-3.5 space-y-2.5">
+                    {cardComments.length > 0 && (
+                      <div className="space-y-1.5">
+                        {cardComments.map((c) => {
+                          const isOpenFlag = c.flagged && !c.resolved;
+                          return (
+                            <div
+                              key={c.id}
+                              className={`rounded-xl border px-3 py-2 text-xs ${
+                                isOpenFlag
+                                  ? 'border-rose-500/50 bg-rose-500/12 text-rose-100'
+                                  : c.flagged && c.resolved
+                                    ? 'border-emerald-500/30 bg-emerald-950/25 text-slate-400'
+                                    : 'border-slate-800 bg-slate-900/90 text-slate-200'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2 mb-0.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-extrabold text-white">{c.author}</span>
+                                  <span className="font-mono text-[10px] text-slate-400">
+                                    {new Date(c.createdAt).toLocaleTimeString([], {
+                                      hour: 'numeric',
+                                      minute: '2-digit',
+                                    })}
+                                  </span>
+                                  {isOpenFlag && (
+                                    <span className="inline-flex items-center gap-0.5 rounded bg-rose-500 px-1.5 py-0.5 text-[10px] font-black text-white">
+                                      <Flag className="h-2.5 w-2.5" />
+                                      FLAGGED
+                                    </span>
+                                  )}
+                                  {c.flagged && c.resolved && (
+                                    <span className="inline-flex items-center gap-0.5 rounded bg-emerald-500/20 border border-emerald-500/35 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                                      ✓ Resolved{c.resolvedBy ? ` by ${c.resolvedBy}` : ''}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center gap-1 shrink-0">
+                                  {isOpenFlag && (
+                                    <button
+                                      type="button"
+                                      onClick={() => resolveComment(pull.id, c.id, true)}
+                                      className="rounded-md bg-emerald-500 hover:bg-emerald-400 px-2 py-0.5 text-[10px] font-extrabold text-slate-950"
+                                    >
+                                      Resolve
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => deleteComment(pull.id, c.id)}
+                                    className="rounded p-0.5 text-slate-500 hover:text-rose-400"
+                                    title="Delete comment"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              </div>
+                              <p className="leading-snug">{c.message}</p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Quick Phone Input to Add Floor Note or Flag Manager */}
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5">
+                      <div className="relative flex-1">
+                        <MessageSquarePlus className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-500" />
+                        <input
+                          value={commentDrafts[pull.id] || ''}
+                          onChange={(e) =>
+                            setCommentDrafts((prev) => ({ ...prev, [pull.id]: e.target.value }))
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && (commentDrafts[pull.id] || '').trim()) {
+                              e.preventDefault();
+                              submitFloorComment(pull.id, true);
+                            }
+                          }}
+                          placeholder="Add pull note (shortage, swap, damaged gear)..."
+                          className="w-full rounded-xl border border-slate-800 bg-slate-900 pl-8 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+                        />
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={
+                            postingCommentId === pull.id || !(commentDrafts[pull.id] || '').trim()
+                          }
+                          onClick={() => submitFloorComment(pull.id, false)}
+                          className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 px-2.5 py-2 text-xs font-bold text-slate-200"
+                          title="Add normal note"
+                        >
+                          <Send className="h-3.5 w-3.5" />
+                          Note
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            postingCommentId === pull.id || !(commentDrafts[pull.id] || '').trim()
+                          }
+                          onClick={() => submitFloorComment(pull.id, true)}
+                          className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:opacity-40 px-3 py-2 text-xs font-extrabold text-white"
+                          title="Post note and flag the Manager Dashboard"
+                        >
+                          <Flag className="h-3.5 w-3.5" />
+                          Flag Manager
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               );
             })}

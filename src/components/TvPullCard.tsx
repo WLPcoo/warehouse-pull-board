@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, CheckCircle2, Clock, Maximize2, Minimize2, StickyNote, Truck, User } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, Clock, Flag, Maximize2, Minimize2, StickyNote, Truck, User } from 'lucide-react';
 import { DEPARTMENT_MAP, STATUS_MAP } from '../../shared/departments';
 import type { BoardSettings, PullSheet } from '../../shared/types';
 import { getLoadOutTiming } from '../utils/time';
@@ -37,6 +37,7 @@ export function TvPullCard({
   const isOverdue = timing.urgency === 'overdue';
   const isSoon = timing.urgency === 'soon';
   const isLoaded = pull.status === 'loaded';
+  const openFlags = (pull.comments || []).filter((c) => c.flagged && !c.resolved);
 
   const isFull = layoutMode === 'full';
   const isTall = layoutMode === 'tall';
@@ -110,6 +111,12 @@ export function TvPullCard({
                 <span className="inline-flex items-center gap-1 rounded bg-rose-500/25 border border-rose-500/60 px-2 py-0.5 text-xs font-black tracking-wider text-rose-200">
                   <AlertTriangle className="h-3.5 w-3.5" />
                   URGENT
+                </span>
+              )}
+              {openFlags.length > 0 && (
+                <span className="inline-flex items-center gap-1 rounded bg-rose-500 px-2 py-0.5 text-xs font-black tracking-wider text-white">
+                  <Flag className="h-3.5 w-3.5" />
+                  {openFlags.length} FLAG{openFlags.length === 1 ? '' : 'S'}
                 </span>
               )}
               {pull.source === 'rentman' && (
@@ -274,7 +281,20 @@ export function TvPullCard({
         )}
       </div>
 
-      {/* Warehouse Notes Callout */}
+      {/* Open Crew Flags + Warehouse Notes Callout */}
+      {openFlags.length > 0 && (
+        <div className="mx-4 mb-2.5 rounded-xl border border-rose-500/60 bg-rose-500/18 px-3 py-2 flex items-start gap-2">
+          <Flag className="h-4 w-4 text-rose-300 shrink-0 mt-0.5" />
+          <div className="text-xs xl:text-base font-bold text-rose-100 leading-snug space-y-0.5">
+            {openFlags.map((c) => (
+              <div key={c.id}>
+                <span className="text-rose-300">{c.author}:</span> {c.message}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {pull.notes && (
         <div className="mx-4 mb-4 rounded-xl border border-amber-400/35 bg-amber-500/12 px-3 py-2.5 flex items-start gap-2">
           <StickyNote className="h-4 w-4 text-amber-300 shrink-0 mt-0.5" />

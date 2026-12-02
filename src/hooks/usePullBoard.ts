@@ -429,6 +429,55 @@ export function usePullBoard() {
     }
   }, [authHeaders, handleUnauthorized]);
 
+  const addComment = useCallback(
+    async (sheetId: string, message: string, flagged: boolean) => {
+      const res = await fetch(`/api/pulls/${sheetId}/comments`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ message, flagged, actor: crewName.trim() }),
+      });
+      if (handleUnauthorized(res)) throw new Error('Shop PIN required');
+      if (!res.ok) throw new Error('Failed to post comment');
+      const data = (await res.json()) as { pull: PullSheet };
+      setPulls((prev) => prev.map((p) => (p.id === sheetId ? data.pull : p)));
+      fetchActivity().catch(() => {});
+      return data.pull;
+    },
+    [authHeaders, crewName, handleUnauthorized, fetchActivity]
+  );
+
+  const resolveComment = useCallback(
+    async (sheetId: string, commentId: string, resolved = true) => {
+      const res = await fetch(`/api/pulls/${sheetId}/comments/${commentId}/resolve`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ resolved, actor: crewName.trim() }),
+      });
+      if (handleUnauthorized(res)) return;
+      if (res.ok) {
+        const data = (await res.json()) as { pull: PullSheet };
+        setPulls((prev) => prev.map((p) => (p.id === sheetId ? data.pull : p)));
+        fetchActivity().catch(() => {});
+      }
+    },
+    [authHeaders, crewName, handleUnauthorized, fetchActivity]
+  );
+
+  const deleteComment = useCallback(
+    async (sheetId: string, commentId: string) => {
+      const res = await fetch(`/api/pulls/${sheetId}/comments/${commentId}`, {
+        method: 'DELETE',
+        headers: authHeaders(false),
+      });
+      if (handleUnauthorized(res)) return;
+      if (res.ok) {
+        const data = (await res.json()) as { pull: PullSheet };
+        setPulls((prev) => prev.map((p) => (p.id === sheetId ? data.pull : p)));
+      }
+    },
+    [authHeaders, handleUnauthorized]
+  );
+
   const updateEventGlobal = useCallback(
     async (input: GlobalEventUpdateInput) => {
       const res = await fetch('/api/events-global', {
@@ -577,6 +626,9 @@ export function usePullBoard() {
     deletePull,
     updateEventGlobal,
     deleteEventGlobal,
+    addComment,
+    resolveComment,
+    deleteComment,
     clearActivity,
     parseKeepText,
     updateBoardSettings,

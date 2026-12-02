@@ -9,6 +9,7 @@ import type {
   BoardSettings,
   CreatePullSheetInput,
   DepartmentId,
+  PullComment,
   PullItem,
   PullPriority,
   PullSheet,
@@ -81,6 +82,22 @@ db.exec(`
 
   CREATE INDEX IF NOT EXISTS idx_activity_created_at
     ON activity_log(created_at DESC);
+
+  CREATE TABLE IF NOT EXISTS pull_comments (
+    id TEXT PRIMARY KEY,
+    pull_sheet_id TEXT NOT NULL,
+    author TEXT NOT NULL,
+    message TEXT NOT NULL,
+    flagged INTEGER NOT NULL DEFAULT 0,
+    resolved INTEGER NOT NULL DEFAULT 0,
+    resolved_by TEXT DEFAULT '',
+    resolved_at TEXT DEFAULT '',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (pull_sheet_id) REFERENCES pull_sheets(id) ON DELETE CASCADE
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_pull_comments_sheet
+    ON pull_comments(pull_sheet_id, created_at DESC);
 
   CREATE TABLE IF NOT EXISTS app_settings (
     key TEXT PRIMARY KEY,
@@ -257,11 +274,27 @@ interface ItemRow {
   notes: string;
 }
 
+interface CommentRow {
+  id: string;
+  pull_sheet_id: string;
+  author: string;
+  message: string;
+  flagged: number;
+  resolved: number;
+  resolved_by: string;
+  resolved_at: string;
+  created_at: string;
+}
+
 function hydratePulls(rows: PullRow[]): PullSheet[] {
   if (rows.length === 0) return [];
   const itemRows = db
     .prepare('SELECT * FROM pull_items ORDER BY sort_order ASC')
     .all() as unknown as ItemRow[];
+
+  const commentRows = db
+    .prepare('SELECT * FROM pull_comments ORDER BY created_at DESC')
+    .all() as unknown as CommentRow[];
 
   const itemsBySheet = new Map<string, PullItem[]>();
   for (const r of itemRows) {
@@ -276,6 +309,23 @@ function hydratePulls(rows: PullRow[]): PullSheet[] {
       notes: r.notes || undefined,
     });
     itemsBySheet.set(r.pull_sheet_id, list);
+  }
+
+  const commentsBySheet = new Map<string, PullComment[]>();
+  for (const c of commentRows) {
+    const list = commentsBySheet.get(c.pull_sheet_id) || [];
+    list.push({
+      id: c.id,
+      pullSheetId: c.pull_sheet_id,
+      author: c.author,
+      message: c.message,
+      flagged: Boolean(c.flagged),
+      resolved: Boolean(c.resolved),
+      resolvedBy: c.resolved_by || undefined,
+      resolvedAt: c.resolved_at || undefined,
+      createdAt: c.created_at,
+    });
+    commentsBySheet.set(c.pull_sheet_id, list);
   }
 
   return rows.map((row) => ({
@@ -293,6 +343,7 @@ function hydratePulls(rows: PullRow[]): PullSheet[] {
     source: row.source,
     externalId: row.external_id || undefined,
     items: itemsBySheet.get(row.id) || [],
+    comments: commentsBySheet.get(row.id) || [],
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     loadedAt: row.loaded_at,
@@ -563,6 +614,88 @@ export function listKnownCrewNames(): string[] {
 
 export function clearActivityLog(): void {
   db.prepare('DELETE FROM activity_log').run();
+}
+
+export function addPullComment(
+  sheetId: string,
+  author: string,
+  message: string,
+  flagged: boolean
+): PullSheet | null {
+  const sheet = getPullSheet(sheetId);
+  if (!sheet) return null;
+
+  const cleanMsg = message.trim();
+  if (!cleanMsg) return sheet;
+
+  const cleanAuthor = (author || 'Warehouse Crew').trim().slice(0, 60);
+  const now = new Date().toISOString();
+  const id = crypto.randomUUID();
+
+  db.prepare(
+    `INSERT INTO pull_comments (
+      id, pull_sheet_id, author, message, flagged, resolved, resolved_by, resolved_at, created_at
+    ) VALUES (?, ?, ?, ?, ?, 0, '', '', ?)`
+  ).run(id, sheetId, cleanAuthor, cleanMsg, flagged ? 1 : 0, now);
+
+  db.prepare('UPDATE pull_sheets SET updated_at = ? WHERE id = ?').run(now, sheetId);
+
+  recordActivity({
+    actor: cleanAuthor,
+    action: 'comment_added',
+    pullSheetId: sheet.id,
+    jobName: sheet.jobName,
+    department: sheet.department,
+    details: `${flagged ? '[FLAGGED MANAGER] ' : ''}${cleanMsg}`,
+  });
+
+  return getPullSheet(sheetId);
+}
+
+export function resolvePullComment(
+  sheetId: string,
+  commentId: string,
+  resolvedBy: string,
+  resolved = true
+): PullSheet | null {
+  const sheet = getPullSheet(sheetId);
+  if (!sheet) return null;
+
+  const comment = (sheet.comments || []).find((c) => c.id === commentId);
+  if (!comment) return null;
+
+  const now = new Date().toISOString();
+  const cleanResolver = (resolvedBy || 'Manager').trim().slice(0, 60);
+
+  db.prepare(
+    'UPDATE pull_comments SET resolved = ?, resolved_by = ?, resolved_at = ? WHERE id = ? AND pull_sheet_id = ?'
+  ).run(resolved ? 1 : 0, resolved ? cleanResolver : '', resolved ? now : '', commentId, sheetId);
+
+  db.prepare('UPDATE pull_sheets SET updated_at = ? WHERE id = ?').run(now, sheetId);
+
+  if (resolved) {
+    recordActivity({
+      actor: cleanResolver,
+      action: 'flag_resolved',
+      pullSheetId: sheet.id,
+      jobName: sheet.jobName,
+      department: sheet.department,
+      details: `Resolved flag from ${comment.author}: "${comment.message}"`,
+    });
+  }
+
+  return getPullSheet(sheetId);
+}
+
+export function deletePullComment(sheetId: string, commentId: string): PullSheet | null {
+  const sheet = getPullSheet(sheetId);
+  if (!sheet) return null;
+  db.prepare('DELETE FROM pull_comments WHERE id = ? AND pull_sheet_id = ?').run(commentId, sheetId);
+  db.prepare('UPDATE pull_sheets SET updated_at = ? WHERE id = ?').run(
+    new Date().toISOString(),
+    sheetId
+  );
+  return getPullSheet(sheetId);
 }
 
 export function togglePullItem(

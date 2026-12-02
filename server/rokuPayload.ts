@@ -183,29 +183,37 @@ export function buildRokuBoardPayload(deptParam?: string, publicOrigin?: string)
 
     const stCol = STATUS_COLORS[p.status];
     const logisticsParts = [p.dockBay, p.assignedTo].filter(Boolean);
+    const openFlags = (p.comments || []).filter((c) => c.flagged && !c.resolved);
+    const flagNoteParts = openFlags.map((c) => `[FLAG - ${c.author}: ${c.message}]`);
+    const combinedNotes = [...flagNoteParts, p.notes || ''].filter(Boolean).join('   •   ');
 
     return {
       id: p.id,
       jobName: p.jobName,
-      jobNumber: p.jobNumber || '',
+      jobNumber:
+        openFlags.length > 0
+          ? `${p.jobNumber ? `${p.jobNumber}  •  ` : ''}${openFlags.length} FLAG${openFlags.length === 1 ? '' : 'S'}`
+          : p.jobNumber || '',
       department: p.department,
       departmentShort: pDept.shortName,
       departmentColor: hexToRokuColor(pDept.accentHex),
       accentColor:
-        timing.urgency === 'overdue' ? '0xF43F5EFF' : hexToRokuColor(pDept.accentHex),
+        timing.urgency === 'overdue' || openFlags.length > 0
+          ? '0xF43F5EFF'
+          : hexToRokuColor(pDept.accentHex),
       status: p.status,
       statusLabel: pStatus.shortLabel,
       statusBg: stCol.bg,
       statusText: stCol.text,
       priority: p.priority,
-      isUrgent: p.priority === 'urgent' && p.status !== 'loaded',
+      isUrgent: (p.priority === 'urgent' || openFlags.length > 0) && p.status !== 'loaded',
       urgency: timing.urgency,
       countdownLabel: timing.countdownLabel,
       countdownBg: timing.countdownBg,
       countdownText: timing.countdownText,
       formattedDateTime: timing.formattedDateTime,
       logisticsLine: logisticsParts.join('  •  '),
-      notes: p.notes || '',
+      notes: combinedNotes,
       source: p.source,
       pulledCount,
       totalItems,

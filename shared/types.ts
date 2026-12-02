@@ -23,6 +23,18 @@ export interface PullItem {
   notes?: string;
 }
 
+export interface PullComment {
+  id: string;
+  pullSheetId: string;
+  author: string;
+  message: string;
+  flagged: boolean;
+  resolved: boolean;
+  resolvedBy?: string;
+  resolvedAt?: string;
+  createdAt: string;
+}
+
 export type ActivityAction =
   | 'item_pulled'
   | 'item_unchecked'
@@ -30,7 +42,9 @@ export type ActivityAction =
   | 'pull_created'
   | 'pull_updated'
   | 'pull_split'
-  | 'pull_deleted';
+  | 'pull_deleted'
+  | 'comment_added'
+  | 'flag_resolved';
 
 export interface ActivityEntry {
   id: string;
@@ -60,6 +74,7 @@ export interface PullSheet {
   source: PullSource;
   externalId?: string; // Rentman project/group ID for idempotent sync
   items: PullItem[];
+  comments?: PullComment[];
   createdAt: string;
   updatedAt: string;
   loadedAt?: string | null;

@@ -49,6 +49,14 @@ const ACTION_META: Record<
     label: 'DELETED',
     badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
   },
+  comment_added: {
+    label: 'CREW NOTE',
+    badgeClass: 'bg-rose-500/20 text-rose-200 border-rose-500/50',
+  },
+  flag_resolved: {
+    label: 'RESOLVED',
+    badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+  },
 };
 
 export function ActivityLogModal({

@@ -4,11 +4,13 @@ import {
   Activity,
   AlertTriangle,
   Check,
+  CheckCircle2,
   ClipboardList,
   ClipboardPaste,
   Copy,
   Download,
   ExternalLink,
+  Flag,
   Layers,
   Printer,
   QrCode,
@@ -41,6 +43,7 @@ export function HomePage() {
     networkInfo,
     connected,
     createPull,
+    resolveComment,
     clearActivity,
     parseKeepText,
     updateBoardSettings,
@@ -101,6 +104,23 @@ export function HomePage() {
       if (Date.parse(p.loadOutAt) < now) bucket.overdue += 1;
     }
     return map;
+  }, [pulls]);
+
+  const openFlags = useMemo(() => {
+    const list: Array<{
+      sheet: (typeof pulls)[number];
+      comment: NonNullable<(typeof pulls)[number]['comments']>[number];
+    }> = [];
+    for (const sheet of pulls) {
+      for (const comment of sheet.comments || []) {
+        if (comment.flagged && !comment.resolved) {
+          list.push({ sheet, comment });
+        }
+      }
+    }
+    return list.sort(
+      (a, b) => Date.parse(b.comment.createdAt) - Date.parse(a.comment.createdAt)
+    );
   }, [pulls]);
 
   const toggleCustomDept = (id: DepartmentId) => {
@@ -187,6 +207,58 @@ export function HomePage() {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 sm:px-6 py-8 space-y-8">
+        {/* Live Crew Flag Alert Banner on Manager Hub */}
+        {openFlags.length > 0 && (
+          <section className="rounded-2xl border border-rose-500/60 bg-rose-950/35 p-4 sm:p-5 space-y-3 shadow-lg shadow-rose-950/30">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-rose-200">
+                <Flag className="h-5 w-5 text-rose-400" />
+                <h2 className="text-sm sm:text-base font-black uppercase tracking-wider">
+                  {openFlags.length} Active Floor Flag{openFlags.length === 1 ? '' : 's'} — Needs Manager Review
+                </h2>
+              </div>
+              <Link
+                to="/manage"
+                className="rounded-lg border border-rose-400/40 bg-rose-500/20 hover:bg-rose-500/30 px-3 py-1 text-xs font-bold text-rose-100"
+              >
+                Open in Floor Manager →
+              </Link>
+            </div>
+            <div className="space-y-2">
+              {openFlags.map(({ sheet, comment }) => {
+                const dept = DEPARTMENT_MAP[sheet.department];
+                return (
+                  <div
+                    key={comment.id}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-rose-500/35 bg-slate-950/80 px-3.5 py-2.5"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-extrabold ${dept.badgeBg} ${dept.badgeText}`}
+                        >
+                          {dept.name}
+                        </span>
+                        <span className="font-extrabold text-white">{sheet.jobName}</span>
+                        <span className="text-slate-500">•</span>
+                        <span className="font-bold text-rose-300">{comment.author}</span>
+                      </div>
+                      <p className="text-sm font-semibold text-rose-100">{comment.message}</p>
+                    </div>
+                    <button
+                      onClick={() => resolveComment(sheet.id, comment.id, true)}
+                      className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 px-3 py-1.5 text-xs font-extrabold text-slate-950"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Resolve
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         {/* LAN TV Setup Banner */}
         <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 sm:p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
           <div>

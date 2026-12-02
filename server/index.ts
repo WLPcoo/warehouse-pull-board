@@ -6,9 +6,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import QRCode from 'qrcode';
 import {
+  addPullComment,
   clearActivityLog,
   clearAllPullSheets,
   createPullSheet,
+  deletePullComment,
   deletePullSheet,
   getEffectiveShopPin,
   getPublicSettings,
@@ -17,6 +19,7 @@ import {
   listKnownCrewNames,
   listPullSheets,
   recordActivity,
+  resolvePullComment,
   seedDemoData,
   seedDemoDataIfEmpty,
   togglePullItem,
@@ -286,6 +289,48 @@ app.patch('/api/pulls/:id', (req, res) => {
     });
   }
 
+  broadcastEvent('pulls_updated', { id: updated.id });
+  res.json({ pull: updated });
+});
+
+app.post('/api/pulls/:id/comments', (req, res) => {
+  const { id } = req.params;
+  const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+  const flagged = Boolean(req.body?.flagged);
+  if (!message) {
+    res.status(400).json({ error: 'Comment message is required.' });
+    return;
+  }
+  const actor = getActorFromReq(req) || 'Warehouse Crew';
+  const updated = addPullComment(id, actor, message, flagged);
+  if (!updated) {
+    res.status(404).json({ error: 'Pull sheet not found' });
+    return;
+  }
+  broadcastEvent('pulls_updated', { id: updated.id });
+  res.status(201).json({ pull: updated });
+});
+
+app.post('/api/pulls/:id/comments/:commentId/resolve', (req, res) => {
+  const { id, commentId } = req.params;
+  const resolved = typeof req.body?.resolved === 'boolean' ? req.body.resolved : true;
+  const actor = getActorFromReq(req) || 'Manager';
+  const updated = resolvePullComment(id, commentId, actor, resolved);
+  if (!updated) {
+    res.status(404).json({ error: 'Pull sheet or comment not found' });
+    return;
+  }
+  broadcastEvent('pulls_updated', { id: updated.id });
+  res.json({ pull: updated });
+});
+
+app.delete('/api/pulls/:id/comments/:commentId', (req, res) => {
+  const { id, commentId } = req.params;
+  const updated = deletePullComment(id, commentId);
+  if (!updated) {
+    res.status(404).json({ error: 'Pull sheet not found' });
+    return;
+  }
   broadcastEvent('pulls_updated', { id: updated.id });
   res.json({ pull: updated });
 });
