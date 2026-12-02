@@ -122,9 +122,13 @@ export interface GoogleDriveBackupSettings {
   webAppUrl: string;
   secret: string;
   folderId: string;
+  inboxFolderId: string;
+  inboxAutoImport: boolean;
   autoBackupHours: number;
   lastBackedUpAt?: string | null;
   lastBackupError?: string | null;
+  lastInboxSyncAt?: string | null;
+  lastInboxError?: string | null;
 }
 
 export interface DriveBackupFile {

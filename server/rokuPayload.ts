@@ -151,6 +151,7 @@ export function buildRokuBoardPayload(deptParam?: string, publicOrigin?: string)
   let toPull = 0;
   let pulling = 0;
   let prepped = 0;
+  const boardAlerts: string[] = [];
 
   const formattedPulls = pulls.map((p) => {
     const pDept = DEPARTMENT_MAP[p.department];
@@ -186,6 +187,11 @@ export function buildRokuBoardPayload(deptParam?: string, publicOrigin?: string)
     const openFlags = (p.comments || []).filter((c) => c.flagged && !c.resolved);
     const flagNoteParts = openFlags.map((c) => `[FLAG - ${c.author}: ${c.message}]`);
     const combinedNotes = [...flagNoteParts, p.notes || ''].filter(Boolean).join('   •   ');
+
+    for (const flag of openFlags) {
+      const prefix = !isSpecificDept ? `${pDept.shortName} • ${p.jobName}` : p.jobName;
+      boardAlerts.push(`[${prefix}] ${flag.author}: ${flag.message}`);
+    }
 
     return {
       id: p.id,
@@ -263,6 +269,8 @@ export function buildRokuBoardPayload(deptParam?: string, publicOrigin?: string)
     qrImageUrl,
     clockTime,
     clockDate,
+    alertCount: boardAlerts.length,
+    alertTickerText: boardAlerts.join('     ///     '),
     pageIntervalSeconds: settings.tvPageIntervalSeconds,
     rotateIntervalSeconds: settings.tvRotateIntervalSeconds,
     counts: {

@@ -27,6 +27,10 @@ sub init()
     m.kpiPrepped = m.top.findNode("kpiPrepped")
     m.clockTimeLabel = m.top.findNode("clockTimeLabel")
     m.clockDateLabel = m.top.findNode("clockDateLabel")
+    m.alertBar = m.top.findNode("alertBar")
+    m.alertBadgeLabel = m.top.findNode("alertBadgeLabel")
+    m.alertTicker = m.top.findNode("alertTicker")
+    m.lastAlertText = ""
     m.qrGroup = m.top.findNode("qrGroup")
     m.qrPoster = m.top.findNode("qrPoster")
     m.lastQrUrl = ""
@@ -242,6 +246,35 @@ sub renderBoard()
         end if
     end if
 
+    ' Show/hide Shortage Notification Bar cleanly & shift cards slightly when active
+    hasAlerts = (d.alertCount <> invalid and d.alertCount > 0 and d.alertTickerText <> invalid and d.alertTickerText <> "")
+    if hasAlerts
+        m.alertBar.visible = true
+        if d.alertCount = 1
+            m.alertBadgeLabel.text = "SHORTAGE / ALERT"
+        else
+            m.alertBadgeLabel.text = Str(d.alertCount).Trim() + " SHORTAGES / ALERTS"
+        end if
+        if m.lastAlertText <> d.alertTickerText
+            m.lastAlertText = d.alertTickerText
+            m.alertTicker.text = d.alertTickerText
+        end if
+    else
+        m.alertBar.visible = false
+        m.lastAlertText = ""
+    end if
+
+    gridTopY = 156
+    tallH = 782
+    rowH = 380
+    row2Y = 558
+    if hasAlerts
+        gridTopY = 204
+        tallH = 734
+        rowH = 356
+        row2Y = 582
+    end if
+
     if pulls.Count() = 0
         hideAllCards()
         m.emptyStateGroup.visible = true
@@ -252,9 +285,9 @@ sub renderBoard()
     else if focusedPull <> invalid
         m.emptyStateGroup.visible = false
         showDept = (d.showDepartmentBadge = true)
-        m.cards[0].translation = [48, 156]
+        m.cards[0].translation = [48, gridTopY]
         m.cards[0].cardWidth = 1824
-        m.cards[0].cardHeight = 782
+        m.cards[0].cardHeight = tallH
         m.cards[0].showDepartment = showDept
         m.cards[0].cardData = focusedPull
         m.cards[0].visible = true
@@ -275,38 +308,38 @@ sub renderBoard()
         pageCount = pulls.Count() - startIdx
         if pageCount > 6 then pageCount = 6
 
-        ' Dynamically size & arrange cards cleanly above the bottom-left QR code & bottom-right logo bug
+        ' Dynamically size & arrange cards cleanly between optional Shortage Bar and bottom-left QR / bottom-right logo
         layouts = []
         if pageCount = 1
             layouts = [
-                { x: 48, y: 156, w: 1824, h: 782 }
+                { x: 48, y: gridTopY, w: 1824, h: tallH }
             ]
         else if pageCount = 2
             layouts = [
-                { x: 48, y: 156, w: 900, h: 782 },
-                { x: 972, y: 156, w: 900, h: 782 }
+                { x: 48, y: gridTopY, w: 900, h: tallH },
+                { x: 972, y: gridTopY, w: 900, h: tallH }
             ]
         else if pageCount = 3
             layouts = [
-                { x: 48, y: 156, w: 592, h: 782 },
-                { x: 664, y: 156, w: 592, h: 782 },
-                { x: 1280, y: 156, w: 592, h: 782 }
+                { x: 48, y: gridTopY, w: 592, h: tallH },
+                { x: 664, y: gridTopY, w: 592, h: tallH },
+                { x: 1280, y: gridTopY, w: 592, h: tallH }
             ]
         else if pageCount = 4
             layouts = [
-                { x: 48, y: 156, w: 900, h: 380 },
-                { x: 972, y: 156, w: 900, h: 380 },
-                { x: 48, y: 558, w: 900, h: 380 },
-                { x: 972, y: 558, w: 900, h: 380 }
+                { x: 48, y: gridTopY, w: 900, h: rowH },
+                { x: 972, y: gridTopY, w: 900, h: rowH },
+                { x: 48, y: row2Y, w: 900, h: rowH },
+                { x: 972, y: row2Y, w: 900, h: rowH }
             ]
         else
             layouts = [
-                { x: 48, y: 156, w: 592, h: 380 },
-                { x: 664, y: 156, w: 592, h: 380 },
-                { x: 1280, y: 156, w: 592, h: 380 },
-                { x: 48, y: 558, w: 592, h: 380 },
-                { x: 664, y: 558, w: 592, h: 380 },
-                { x: 1280, y: 558, w: 592, h: 380 }
+                { x: 48, y: gridTopY, w: 592, h: rowH },
+                { x: 664, y: gridTopY, w: 592, h: rowH },
+                { x: 1280, y: gridTopY, w: 592, h: rowH },
+                { x: 48, y: row2Y, w: 592, h: rowH },
+                { x: 664, y: row2Y, w: 592, h: rowH },
+                { x: 1280, y: row2Y, w: 592, h: rowH }
             ]
         end if
 

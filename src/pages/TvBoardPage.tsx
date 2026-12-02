@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
+  AlertTriangle,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
@@ -176,6 +177,25 @@ export function TvBoardPage() {
     }
     return { toPull, pulling, prepped, overdue };
   }, [visiblePulls, nowMs]);
+
+  // Active unresolved shortage / flagged crew notes for the TV Notification Bar
+  const activeAlerts = useMemo(() => {
+    const items: Array<{ id: string; prefix: string; author: string; message: string }> = [];
+    for (const p of visiblePulls) {
+      const dept = DEPARTMENT_MAP[p.department];
+      for (const c of p.comments || []) {
+        if (c.flagged && !c.resolved) {
+          items.push({
+            id: c.id,
+            prefix: !activeDeptMeta ? `${dept.shortName} • ${p.jobName}` : p.jobName,
+            author: c.author,
+            message: c.message,
+          });
+        }
+      }
+    }
+    return items;
+  }, [visiblePulls, activeDeptMeta]);
 
   const clockTime = new Date(nowMs).toLocaleTimeString([], {
     hour: 'numeric',
@@ -402,6 +422,42 @@ export function TvBoardPage() {
           </div>
         </div>
       </header>
+
+      {/* Live Shortage / Alert Notification Bar */}
+      {activeAlerts.length > 0 && (
+        <div className="relative z-20 border-b-2 border-rose-500 bg-rose-950/90 px-6 py-2.5 flex items-center gap-4 overflow-hidden">
+          <span className="shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1 text-xs xl:text-sm font-black tracking-wider text-white uppercase shadow">
+            <AlertTriangle className="h-4 w-4" />
+            {activeAlerts.length === 1
+              ? 'Shortage / Alert'
+              : `${activeAlerts.length} Shortages / Alerts`}
+          </span>
+
+          <div className="flex-1 overflow-hidden">
+            {activeAlerts.length === 1 && activeAlerts[0].message.length < 75 ? (
+              <div className="text-sm xl:text-lg font-extrabold text-rose-50 truncate">
+                <span className="text-rose-300">[{activeAlerts[0].prefix}]</span>{' '}
+                <span>{activeAlerts[0].author}:</span> {activeAlerts[0].message}
+              </div>
+            ) : (
+              <div className="animate-ticker gap-12 text-sm xl:text-lg font-extrabold text-rose-50">
+                {[0, 1].map((dup) => (
+                  <div key={dup} className="inline-flex items-center gap-10 pr-10">
+                    {activeAlerts.map((a) => (
+                      <span key={`${dup}-${a.id}`} className="inline-flex items-center gap-2">
+                        <span className="text-rose-300">[{a.prefix}]</span>
+                        <span>{a.author}:</span>
+                        <span>{a.message}</span>
+                        <span className="text-rose-500 font-black ml-4">///</span>
+                      </span>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Main Pull Board Grid */}
       <main className="relative flex-1 p-5 xl:p-6 flex flex-col overflow-hidden">

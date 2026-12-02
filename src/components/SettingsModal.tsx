@@ -5,6 +5,7 @@ import {
   Copy,
   Database,
   ExternalLink,
+  Inbox,
   Link2,
   Lock,
   RefreshCw,
@@ -58,13 +59,19 @@ export function SettingsModal({
   const [newShopPin, setNewShopPin] = useState('');
   const [pinSavedMsg, setPinSavedMsg] = useState<string | null>(null);
 
-  // Google Drive Backup state
+  // Google Drive Backup & Auto-Import Inbox state
   const [driveUrl, setDriveUrl] = useState(settings.googleDrive?.webAppUrl || '');
   const [driveSecret, setDriveSecret] = useState('');
   const [driveFolderId, setDriveFolderId] = useState(
     settings.googleDrive?.folderId || '17JaIoirbX-_RJ2xhedkXfpn4axAF5H6s'
   );
+  const [driveInboxFolderId, setDriveInboxFolderId] = useState(
+    settings.googleDrive?.inboxFolderId || '1g0ZJ4fUlM62zf03KB3Q_c0w7ZLxOL5km'
+  );
   const [driveEnabled, setDriveEnabled] = useState(Boolean(settings.googleDrive?.enabled));
+  const [driveInboxAutoImport, setDriveInboxAutoImport] = useState(
+    settings.googleDrive?.inboxAutoImport !== false
+  );
   const [driveStatus, setDriveStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const [copiedScript, setCopiedScript] = useState(false);
 
@@ -594,38 +601,69 @@ export function SettingsModal({
 
           {tab === 'drive' && (
             <div className="space-y-4">
-              <div className="rounded-xl border border-sky-500/35 bg-sky-500/10 p-3.5 text-xs text-sky-100 leading-relaxed flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="rounded-xl border border-sky-500/35 bg-sky-500/10 p-3.5 text-xs text-sky-100 leading-relaxed space-y-2.5">
                 <div>
-                  <strong>Google Drive Auto-Backup:</strong> Automatically saves daily{' '}
-                  <code>.json</code> backups + <code>.csv</code> pull audit sheets to your{' '}
-                  <strong>Work / Pulls Backup</strong> folder, and lets you restore from Drive in 1
-                  click.
+                  <strong>Google Drive Backup &amp; Auto-Import Inbox:</strong> Saves daily{' '}
+                  <code>.json</code> backups + <code>.csv</code> audit sheets to{' '}
+                  <strong>Work / Pulls Backup</strong>, and automatically scans{' '}
+                  <strong>Work / Pull Sheets Inbox</strong> every 2 minutes to import Google Keep
+                  notes (<code>⋮ → Copy to Google Docs</code>) or <code>.txt</code>/<code>.csv</code>{' '}
+                  files straight onto your 7 department TVs.
                 </div>
-                <a
-                  href={`https://drive.google.com/drive/folders/${encodeURIComponent(driveFolderId)}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/20 hover:bg-sky-500/30 px-2.5 py-1.5 font-bold text-sky-200"
-                >
-                  Open Drive Folder
-                  <ExternalLink className="h-3 w-3" />
-                </a>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={`https://drive.google.com/drive/folders/${encodeURIComponent(driveInboxFolderId)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/45 bg-emerald-500/20 hover:bg-emerald-500/30 px-2.5 py-1.5 font-bold text-emerald-200"
+                  >
+                    <Inbox className="h-3.5 w-3.5" />
+                    Open Pull Sheets Inbox
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                  <a
+                    href={`https://drive.google.com/drive/folders/${encodeURIComponent(driveFolderId)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/20 hover:bg-sky-500/30 px-2.5 py-1.5 font-bold text-sky-200"
+                  >
+                    Open Pulls Backup
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
               </div>
 
-              <label className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 cursor-pointer">
-                <div>
-                  <div className="text-sm font-bold text-white">Enable Automatic Daily Drive Backups</div>
-                  <div className="text-xs text-slate-400">
-                    Uploads both pullboard-backup-YYYY-MM-DD.json and pull-audit-YYYY-MM-DD.csv daily.
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 cursor-pointer">
+                  <div>
+                    <div className="text-xs font-bold text-white">Auto-Import Pull Sheets Inbox</div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      Scans Inbox every 2 min, auto-splits by department &amp; moves to Imported.
+                    </div>
                   </div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={driveEnabled}
-                  onChange={(e) => setDriveEnabled(e.target.checked)}
-                  className="h-5 w-5 accent-sky-500"
-                />
-              </label>
+                  <input
+                    type="checkbox"
+                    checked={driveInboxAutoImport}
+                    onChange={(e) => setDriveInboxAutoImport(e.target.checked)}
+                    className="h-5 w-5 shrink-0 accent-emerald-500"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 cursor-pointer">
+                  <div>
+                    <div className="text-xs font-bold text-white">Daily Auto-Backup to Drive</div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      Uploads daily JSON backup &amp; CSV pull audit sheet to Pulls Backup.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={driveEnabled}
+                    onChange={(e) => setDriveEnabled(e.target.checked)}
+                    className="h-5 w-5 shrink-0 accent-sky-500"
+                  />
+                </label>
+              </div>
 
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
@@ -668,14 +706,25 @@ export function SettingsModal({
 
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
-                    Drive Folder ID (Work / Pulls Backup)
+                    Inbox Folder ID (Pull Sheets Inbox)
                   </label>
                   <input
-                    value={driveFolderId}
-                    onChange={(e) => setDriveFolderId(e.target.value)}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-sky-400 focus:outline-none"
+                    value={driveInboxFolderId}
+                    onChange={(e) => setDriveInboxFolderId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-emerald-400 focus:outline-none"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  Backup Folder ID (Work / Pulls Backup)
+                </label>
+                <input
+                  value={driveFolderId}
+                  onChange={(e) => setDriveFolderId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-sky-400 focus:outline-none"
+                />
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -691,6 +740,8 @@ export function SettingsModal({
                           enabled: driveEnabled,
                           webAppUrl: driveUrl.trim(),
                           folderId: driveFolderId.trim(),
+                          inboxFolderId: driveInboxFolderId.trim(),
+                          inboxAutoImport: driveInboxAutoImport,
                           ...(driveSecret.trim() ? { secret: driveSecret.trim() } : {}),
                         },
                       });
@@ -743,9 +794,47 @@ export function SettingsModal({
                     try {
                       await onUpdateSettings({
                         googleDrive: {
+                          enabled: driveEnabled,
+                          webAppUrl: driveUrl.trim(),
+                          folderId: driveFolderId.trim(),
+                          inboxFolderId: driveInboxFolderId.trim(),
+                          inboxAutoImport: driveInboxAutoImport,
+                          ...(driveSecret.trim() ? { secret: driveSecret.trim() } : {}),
+                        },
+                      });
+                      setDriveSecret('');
+                      const headers: Record<string, string> = {};
+                      if (shopPin) headers['X-Shop-Pin'] = shopPin;
+                      const res = await fetch('/api/drive/inbox/sync', {
+                        method: 'POST',
+                        headers,
+                      });
+                      const data = (await res.json()) as { ok: boolean; message: string };
+                      setDriveStatus(data);
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 px-4 py-2 text-xs font-extrabold text-slate-950"
+                >
+                  <Inbox className="h-3.5 w-3.5" />
+                  Sync Inbox Now
+                </button>
+
+                <button
+                  type="button"
+                  disabled={busy || !driveUrl.trim()}
+                  onClick={async () => {
+                    setBusy(true);
+                    setDriveStatus(null);
+                    try {
+                      await onUpdateSettings({
+                        googleDrive: {
                           enabled: true,
                           webAppUrl: driveUrl.trim(),
                           folderId: driveFolderId.trim(),
+                          inboxFolderId: driveInboxFolderId.trim(),
+                          inboxAutoImport: driveInboxAutoImport,
                           ...(driveSecret.trim() ? { secret: driveSecret.trim() } : {}),
                         },
                       });
@@ -766,7 +855,7 @@ export function SettingsModal({
                   className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-40 px-4 py-2 text-xs font-extrabold text-slate-950"
                 >
                   <CloudUpload className="h-3.5 w-3.5" />
-                  Back Up to Drive Now
+                  Back Up Now
                 </button>
               </div>
 
@@ -787,19 +876,38 @@ export function SettingsModal({
                 </div>
               )}
 
-              {settings.googleDrive?.lastBackedUpAt && (
-                <p className="text-xs text-slate-400">
-                  Last Drive backup: {new Date(settings.googleDrive.lastBackedUpAt).toLocaleString()}
-                </p>
+              {(settings.googleDrive?.lastInboxSyncAt || settings.googleDrive?.lastBackedUpAt) && (
+                <div className="space-y-0.5 text-xs text-slate-400">
+                  {settings.googleDrive?.lastInboxSyncAt && (
+                    <p>
+                      Last Inbox check:{' '}
+                      {new Date(settings.googleDrive.lastInboxSyncAt).toLocaleString()}
+                    </p>
+                  )}
+                  {settings.googleDrive?.lastBackedUpAt && (
+                    <p>
+                      Last Drive backup:{' '}
+                      {new Date(settings.googleDrive.lastBackedUpAt).toLocaleString()}
+                    </p>
+                  )}
+                </div>
               )}
 
               <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 flex items-center justify-between gap-2 text-xs text-slate-400">
-                <span>Need the Apps Script code for script.google.com?</span>
+                <span>Need the updated Apps Script bridge (Backup + Pull Sheets Inbox)?</span>
                 <button
                   type="button"
                   onClick={async () => {
                     const secretPlaceholder = driveSecret.trim() || 'CHANGE-ME-TO-A-SECRET-KEY';
-                    const code = `var DEFAULT_FOLDER_ID = '${driveFolderId.trim()}';\nvar SECRET_TOKEN = '${secretPlaceholder}';\nfunction jsonOut(obj){return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);}\nfunction doPost(e){try{var d=JSON.parse(e.postData.contents||'{}');if(SECRET_TOKEN&&d.secret!==SECRET_TOKEN)return jsonOut({ok:false,error:'Invalid secret'});var folder=DriveApp.getFolderById(d.folderId||DEFAULT_FOLDER_ID);if(d.action==='ping'){var c=0,it=folder.getFiles();while(it.hasNext()){it.next();c++;}return jsonOut({ok:true,folderName:folder.getName(),fileCount:c});}if(d.action==='upload'){var ex=folder.getFilesByName(d.filename);var f=ex.hasNext()?ex.next():folder.createFile(d.filename,d.content,d.mimeType);if(ex.hasNext===undefined||f.getSize()>=0)f.setContent(d.content);return jsonOut({ok:true,id:f.getId(),name:f.getName(),url:f.getUrl()});}if(d.action==='list'){var out=[],it2=folder.getFiles();while(it2.hasNext()){var f2=it2.next();out.push({id:f2.getId(),name:f2.getName(),mimeType:f2.getMimeType(),sizeBytes:f2.getSize(),modifiedAt:f2.getLastUpdated().toISOString(),url:f2.getUrl()});}out.sort(function(a,b){return a.modifiedAt<b.modifiedAt?1:-1;});return jsonOut({ok:true,files:out.slice(0,60)});}if(d.action==='download'){var t=DriveApp.getFileById(d.fileId);return jsonOut({ok:true,id:t.getId(),name:t.getName(),content:t.getBlob().getDataAsString('UTF-8')});}return jsonOut({ok:false,error:'Unknown action'});}catch(err){return jsonOut({ok:false,error:String(err)});}}`;
+                    const code = [
+                      `var DEFAULT_FOLDER_ID = '${driveFolderId.trim()}';`,
+                      `var DEFAULT_INBOX_FOLDER_ID = '${driveInboxFolderId.trim()}';`,
+                      `var SECRET_TOKEN = '${secretPlaceholder}';`,
+                      `function jsonOut(obj){return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);}`,
+                      `function extractFileText(file){var mime=file.getMimeType();if(mime===MimeType.GOOGLE_DOCS){return DocumentApp.openById(file.getId()).getBody().getText();}if(mime===MimeType.GOOGLE_SHEETS){var s=SpreadsheetApp.openById(file.getId()).getSheets()[0];return s.getDataRange().getDisplayValues().map(function(r){return r.join('\\t').trim();}).filter(function(l){return l.length>0;}).join('\\n');}if(mime==='text/plain'||mime==='text/csv'||mime==='text/markdown'||mime==='application/csv'||/\\.(txt|csv|md)$/i.test(file.getName())){return file.getBlob().getDataAsString('UTF-8');}return '';}`,
+                      `function getOrCreateImportedSubfolder(parent){var it=parent.getFoldersByName('Imported');return it.hasNext()?it.next():parent.createFolder('Imported');}`,
+                      `function doPost(e){try{var d=JSON.parse(e.postData.contents||'{}');if(SECRET_TOKEN&&d.secret!==SECRET_TOKEN)return jsonOut({ok:false,error:'Invalid Google Drive bridge secret token.'});var folderId=d.folderId||DEFAULT_FOLDER_ID;var inboxFolderId=d.inboxFolderId||DEFAULT_INBOX_FOLDER_ID;if(d.action==='ping'){var folder=DriveApp.getFolderById(folderId),c=0,it=folder.getFiles();while(it.hasNext()){it.next();c++;}var inName='';try{inName=DriveApp.getFolderById(inboxFolderId).getName();}catch(ig){}return jsonOut({ok:true,folderName:folder.getName(),inboxFolderName:inName,fileCount:c});}if(d.action==='upload'){var bf=DriveApp.getFolderById(folderId),ex=bf.getFilesByName(String(d.filename||'pullboard-backup.json')),f;if(ex.hasNext()){f=ex.next();f.setContent(String(d.content||''));}else{f=bf.createFile(String(d.filename||'pullboard-backup.json'),String(d.content||''),String(d.mimeType||'application/json'));}return jsonOut({ok:true,id:f.getId(),name:f.getName(),url:f.getUrl()});}if(d.action==='list'){var lf=DriveApp.getFolderById(folderId),out=[],it2=lf.getFiles();while(it2.hasNext()){var f2=it2.next();out.push({id:f2.getId(),name:f2.getName(),mimeType:f2.getMimeType(),sizeBytes:f2.getSize(),modifiedAt:f2.getLastUpdated().toISOString(),url:f2.getUrl()});}out.sort(function(a,b){return a.modifiedAt<b.modifiedAt?1:-1;});return jsonOut({ok:true,files:out.slice(0,60)});}if(d.action==='download'){var t=DriveApp.getFileById(String(d.fileId||''));return jsonOut({ok:true,id:t.getId(),name:t.getName(),content:t.getBlob().getDataAsString('UTF-8')});}if(d.action==='listInbox'){var inf=DriveApp.getFolderById(inboxFolderId),inOut=[],itIn=inf.getFiles();while(itIn.hasNext()){var df=itIn.next(),txt='';try{txt=extractFileText(df);}catch(re){txt='';}if(txt&&txt.trim().length>0){inOut.push({id:df.getId(),name:df.getName(),mimeType:df.getMimeType(),modifiedAt:df.getLastUpdated().toISOString(),url:df.getUrl(),text:txt});}}return jsonOut({ok:true,folderName:inf.getName(),files:inOut});}if(d.action==='markImported'){var inp=DriveApp.getFolderById(inboxFolderId),sub=getOrCreateImportedSubfolder(inp),mt=DriveApp.getFileById(String(d.fileId||''));mt.moveTo(sub);return jsonOut({ok:true,movedTo:sub.getName()});}return jsonOut({ok:false,error:'Unknown action: '+d.action});}catch(err){return jsonOut({ok:false,error:String(err)});}}`,
+                    ].join('\n');
                     await navigator.clipboard.writeText(code).catch(() => {});
                     setCopiedScript(true);
                     window.setTimeout(() => setCopiedScript(false), 2500);

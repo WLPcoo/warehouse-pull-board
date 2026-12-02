@@ -15,8 +15,10 @@ import {
   Flag,
   Globe,
   Home,
+  Inbox,
   MessageSquarePlus,
   Plus,
+  RefreshCw,
   Search,
   Send,
   Settings,
@@ -87,6 +89,7 @@ export function ManagePage() {
     clearAllPulls,
     testRentman,
     syncRentman,
+    syncDriveInbox,
   } = usePullBoard();
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -128,6 +131,21 @@ export function ManagePage() {
   const [switchUserOpen, setSwitchUserOpen] = useState(false);
   const [globalEventsOpen, setGlobalEventsOpen] = useState(false);
   const [globalEventKey, setGlobalEventKey] = useState<string | null>(null);
+  const [syncingInbox, setSyncingInbox] = useState(false);
+  const [inboxNotice, setInboxNotice] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const handleSyncDriveInbox = async () => {
+    setSyncingInbox(true);
+    setInboxNotice(null);
+    try {
+      const res = await syncDriveInbox();
+      setInboxNotice({ ok: res.ok, message: res.message });
+    } catch {
+      setInboxNotice({ ok: false, message: 'Failed to check Google Drive Inbox.' });
+    } finally {
+      setSyncingInbox(false);
+    }
+  };
 
   const groupedEvents = useMemo(() => groupPullsByEvent(pulls), [pulls]);
   const eventDeptCountByKey = useMemo(() => {
@@ -308,6 +326,23 @@ export function ManagePage() {
                 </span>
               )}
             </button>
+            {settings.googleDrive?.webAppUrl && (
+              <button
+                onClick={handleSyncDriveInbox}
+                disabled={syncingInbox}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-50 px-3 py-2 text-xs sm:text-sm font-bold text-emerald-200"
+                title="Import new pull sheets from Google Drive (Work / Pull Sheets Inbox)"
+              >
+                {syncingInbox ? (
+                  <RefreshCw className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Inbox className="h-4 w-4 text-emerald-300" />
+                )}
+                <span className="hidden md:inline">
+                  {syncingInbox ? 'Checking Inbox...' : 'Sync Drive Inbox'}
+                </span>
+              </button>
+            )}
             <button
               onClick={() => setKeepOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/15 hover:bg-amber-500/25 px-3.5 py-2 text-xs sm:text-sm font-bold text-amber-200"
@@ -346,6 +381,28 @@ export function ManagePage() {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 sm:px-6 py-5 space-y-5">
+        {inboxNotice && (
+          <div
+            className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs font-semibold ${
+              inboxNotice.ok
+                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
+                : 'border-rose-500/40 bg-rose-500/15 text-rose-200'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <Inbox className="h-4 w-4 shrink-0" />
+              <span>{inboxNotice.message}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setInboxNotice(null)}
+              className="rounded-lg px-2 py-0.5 text-[11px] font-bold hover:bg-black/20"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {/* Live Manager Flag Alert Banner */}
         {openFlags.length > 0 && (
           <section className="rounded-2xl border border-rose-500/60 bg-rose-950/35 p-4 space-y-3 shadow-lg shadow-rose-950/30">
@@ -870,7 +927,7 @@ export function ManagePage() {
                               submitFloorComment(pull.id, true);
                             }
                           }}
-                          placeholder="Add pull note (shortage, swap, damaged gear)..."
+                          placeholder="Report shortage, swap, or pull note (e.g., short 2x 25' DMX)..."
                           className="w-full rounded-xl border border-slate-800 bg-slate-900 pl-8 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none"
                         />
                       </div>
@@ -894,10 +951,10 @@ export function ManagePage() {
                           }
                           onClick={() => submitFloorComment(pull.id, true)}
                           className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:opacity-40 px-3 py-2 text-xs font-extrabold text-white"
-                          title="Post note and flag the Manager Dashboard"
+                          title="Post shortage/issue to TV Notification Bar & Manager Dashboard"
                         >
                           <Flag className="h-3.5 w-3.5" />
-                          Flag Manager
+                          Flag Shortage
                         </button>
                       </div>
                     </div>

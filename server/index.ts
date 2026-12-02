@@ -43,6 +43,7 @@ import {
   backupToGoogleDriveNow,
   listGoogleDriveBackups,
   restoreFromGoogleDriveFile,
+  syncGoogleDriveInbox,
   testGoogleDriveConnection,
 } from './adapters/googleDriveAdapter.ts';
 import { buildRokuBoardPayload } from './rokuPayload.ts';
@@ -80,6 +81,24 @@ async function runScheduledBackups() {
 
 runScheduledBackups();
 setInterval(runScheduledBackups, 24 * 3600 * 1000);
+
+// Automatic Google Drive Pull Sheets Inbox poller (checks every 2 minutes)
+async function pollDriveInbox() {
+  try {
+    const settings = getPublicSettings();
+    if (settings.googleDrive.webAppUrl && settings.googleDrive.inboxAutoImport) {
+      const res = await syncGoogleDriveInbox('Drive Auto-Import');
+      if (res.ok && res.filesImported > 0) {
+        broadcastEvent('pulls_updated');
+        broadcastEvent('settings_updated');
+      }
+    }
+  } catch {
+    // ignore background polling errors
+  }
+}
+setTimeout(pollDriveInbox, 15000);
+setInterval(pollDriveInbox, 2 * 60 * 1000);
 
 // --- Server-Sent Events (SSE) for instant live TV sync ---
 const sseClients = new Set<Response>();
@@ -376,6 +395,16 @@ app.post('/api/backup/drive/restore/:fileId', async (req, res) => {
   if (result.ok) {
     broadcastEvent('pulls_updated');
   }
+  res.json(result);
+});
+
+app.post('/api/drive/inbox/sync', async (req, res) => {
+  const actor = getActorFromReq(req) || 'Drive Inbox';
+  const result = await syncGoogleDriveInbox(actor);
+  if (result.ok && result.filesImported > 0) {
+    broadcastEvent('pulls_updated');
+  }
+  broadcastEvent('settings_updated');
   res.json(result);
 });
 

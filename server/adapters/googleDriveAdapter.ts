@@ -1,25 +1,40 @@
-import type { DriveBackupFile } from '../../shared/types.ts';
+import type { DepartmentId, DriveBackupFile } from '../../shared/types.ts';
 import { buildPullAuditCsv } from '../backup.ts';
 import {
+  createPullSheet,
   exportFullBackupPayload,
   getStoredSettings,
+  recordActivity,
   restoreFromBackupPayload,
   updateSettings,
 } from '../db.ts';
+import { parseKeepText } from '../keepParser.ts';
 
-function getDriveConfig(overrides?: { webAppUrl?: string; secret?: string; folderId?: string }) {
+function getDriveConfig(overrides?: {
+  webAppUrl?: string;
+  secret?: string;
+  folderId?: string;
+  inboxFolderId?: string;
+}) {
   const stored = getStoredSettings().googleDrive;
   return {
     enabled: stored.enabled,
+    inboxAutoImport: stored.inboxAutoImport !== false,
     webAppUrl: (overrides?.webAppUrl ?? stored.webAppUrl ?? process.env.GOOGLE_DRIVE_WEBHOOK_URL ?? '').trim(),
     secret: (overrides?.secret ?? stored.secret ?? process.env.GOOGLE_DRIVE_WEBHOOK_SECRET ?? '').trim(),
     folderId: (overrides?.folderId ?? stored.folderId ?? process.env.GOOGLE_DRIVE_FOLDER_ID ?? '17JaIoirbX-_RJ2xhedkXfpn4axAF5H6s').trim(),
+    inboxFolderId: (
+      overrides?.inboxFolderId ??
+      stored.inboxFolderId ??
+      process.env.GOOGLE_DRIVE_INBOX_FOLDER_ID ??
+      '1g0ZJ4fUlM62zf03KB3Q_c0w7ZLxOL5km'
+    ).trim(),
   };
 }
 
 async function callDriveBridge<T>(
   payload: Record<string, unknown>,
-  overrides?: { webAppUrl?: string; secret?: string; folderId?: string }
+  overrides?: { webAppUrl?: string; secret?: string; folderId?: string; inboxFolderId?: string }
 ): Promise<T> {
   const cfg = getDriveConfig(overrides);
   if (!cfg.webAppUrl) {
@@ -34,6 +49,7 @@ async function callDriveBridge<T>(
       ...payload,
       secret: cfg.secret,
       folderId: cfg.folderId,
+      inboxFolderId: cfg.inboxFolderId,
     }),
   });
 
@@ -205,5 +221,143 @@ export async function restoreFromGoogleDriveFile(fileId: string): Promise<{
       activityRestored: 0,
       message: err instanceof Error ? err.message : 'Failed to restore backup from Google Drive.',
     };
+  }
+}
+
+interface InboxFileEntry {
+  id: string;
+  name: string;
+  mimeType: string;
+  modifiedAt: string;
+  url: string;
+  text: string;
+}
+
+let inboxSyncInFlight = false;
+
+export async function syncGoogleDriveInbox(actor = 'Drive Inbox'): Promise<{
+  ok: boolean;
+  filesImported: number;
+  sheetsCreated: number;
+  message: string;
+}> {
+  if (inboxSyncInFlight) {
+    return {
+      ok: true,
+      filesImported: 0,
+      sheetsCreated: 0,
+      message: 'Inbox sync already in progress.',
+    };
+  }
+
+  const cfg = getDriveConfig();
+  if (!cfg.webAppUrl || !cfg.inboxFolderId) {
+    return {
+      ok: false,
+      filesImported: 0,
+      sheetsCreated: 0,
+      message: 'Google Drive Inbox is not configured yet.',
+    };
+  }
+
+  inboxSyncInFlight = true;
+  try {
+    const res = await callDriveBridge<{
+      ok: boolean;
+      folderName?: string;
+      files?: InboxFileEntry[];
+    }>({ action: 'listInbox' });
+
+    const files = res.files || [];
+    let filesImported = 0;
+    let sheetsCreated = 0;
+
+    for (const file of files) {
+      const parsed = parseKeepText(file.text || '');
+      if (parsed.items.length === 0) continue;
+
+      const cleanTitle = file.name.replace(/\.(txt|csv|md|docx?|gdoc)$/i, '').trim();
+      const jobName = (cleanTitle || parsed.suggestedJobName || 'Imported Pull Sheet').trim();
+      const defaultLoadOut = new Date(Date.now() + 18 * 3600 * 1000).toISOString();
+
+      // Group parsed items by their Auto-Split department
+      const byDept = new Map<DepartmentId, typeof parsed.items>();
+      for (const item of parsed.items) {
+        const list = byDept.get(item.department) || [];
+        list.push(item);
+        byDept.set(item.department, list);
+      }
+
+      for (const [deptId, deptItems] of byDept.entries()) {
+        createPullSheet({
+          jobName,
+          jobNumber: parsed.suggestedJobNumber || '',
+          department: deptId,
+          status: deptItems.some((i) => i.pulled) ? 'pulling' : 'to_pull',
+          priority: 'normal',
+          loadOutAt: defaultLoadOut,
+          dockBay: parsed.suggestedDockBay,
+          assignedTo: parsed.suggestedAssignedTo,
+          notes: parsed.suggestedNotes,
+          source: 'keep_import',
+          items: deptItems.map((i) => ({
+            name: i.name,
+            quantity: i.quantity,
+            pulled: i.pulled,
+            notes: i.notes,
+          })),
+        });
+        sheetsCreated += 1;
+      }
+
+      recordActivity({
+        actor,
+        action: 'pull_created',
+        jobName,
+        department: Array.from(byDept.keys())[0] || 'audio',
+        details: `Auto-imported from Drive Inbox (${parsed.items.length} items across ${byDept.size} dept(s))`,
+      });
+
+      // Move processed file into Pull Sheets Inbox / Imported so it never imports twice
+      await callDriveBridge({
+        action: 'markImported',
+        fileId: file.id,
+      });
+
+      filesImported += 1;
+    }
+
+    const now = new Date().toISOString();
+    updateSettings({
+      googleDrive: {
+        lastInboxSyncAt: now,
+        lastInboxError: null,
+      },
+    });
+
+    return {
+      ok: true,
+      filesImported,
+      sheetsCreated,
+      message:
+        filesImported > 0
+          ? `Imported ${filesImported} file(s) into ${sheetsCreated} department pull sheet(s) and moved them to Imported.`
+          : 'Drive Inbox checked — no new pull sheets waiting.',
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Google Drive Inbox sync failed.';
+    updateSettings({
+      googleDrive: {
+        lastInboxError: msg,
+      },
+    });
+    return {
+      ok: false,
+      filesImported: 0,
+      sheetsCreated: 0,
+      message: msg,
+    };
+  } finally {
+    inboxSyncInFlight = false;
   }
 }

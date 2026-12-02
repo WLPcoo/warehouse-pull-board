@@ -98,6 +98,32 @@
             color="0x94A3B8FF"
             horizAlign="right" />
 
+        <!-- Shortage / Alert Notification Bar (auto-appears when any crew flag/shortage is active) -->
+        <Group id="alertBar" translation="[0, 138]" visible="false">
+            <Rectangle width="1920" height="52" color="0x7F1D1DFF" />
+            <Rectangle translation="[0, 49]" width="1920" height="3" color="0xF43F5EFF" />
+            <Rectangle translation="[48, 8]" width="244" height="36" color="0xE11D48FF" />
+            <Label
+                id="alertBadgeLabel"
+                translation="[48, 8]"
+                width="244"
+                height="36"
+                text="SHORTAGE ALERT"
+                font="font:SmallestBoldSystemFont"
+                color="0xFFFFFFFF"
+                horizAlign="center"
+                vertAlign="center" />
+            <ScrollingLabel
+                id="alertTicker"
+                translation="[310, 11]"
+                maxWidth="1562"
+                font="font:SmallBoldSystemFont"
+                color="0xFFF1F2FF"
+                horizAlign="left"
+                scrollSpeed="75"
+                repeatCount="-1" />
+        </Group>
+
         <!-- 3x2 Pull Cards Grid (1920x1080 safe margins) -->
         <Group id="cardsGrid">
             <PullCard id="card0" translation="[48, 156]" visible="false" />

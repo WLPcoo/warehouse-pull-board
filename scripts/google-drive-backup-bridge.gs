@@ -1,25 +1,56 @@
 /**
- * Warehouse Pull Board — Google Drive Backup & Restore Bridge
- * Target Folder: mediaguy08@gmail.com -> Work / Pulls Backup
+ * Warehouse Pull Board — Google Drive Backup + Automatic Pull Sheets Inbox Bridge
+ * Target Backups Folder: mediaguy08@gmail.com -> Work / Pulls Backup
+ * Target Inbox Folder:   mediaguy08@gmail.com -> Work / Pull Sheets Inbox
  *
- * SETUP (2 minutes, one-time):
- * 1. Go to https://script.google.com while signed into mediaguy08@gmail.com
- * 2. Click "New project" -> replace everything in Code.gs with this script
- * 3. Change SECRET_TOKEN below to any secret passphrase you choose
- * 4. Click Deploy -> New deployment -> Type: Web app
- *    - Execute as: Me (mediaguy08@gmail.com)
- *    - Who has access: Anyone
- * 5. Authorize when prompted, copy the Web app URL (https://script.google.com/macros/s/.../exec)
- * 6. Paste that URL + SECRET_TOKEN into Pull Board -> Settings -> Google Drive
+ * UPDATING AN EXISTING DEPLOYMENT (30 seconds):
+ * 1. Open your project at https://script.google.com (signed into mediaguy08@gmail.com)
+ * 2. Replace Code.gs with this script (keep your same SECRET_TOKEN!)
+ * 3. Click Deploy -> Manage deployments -> Edit (pencil icon) -> Version: "New version" -> Deploy
+ *    (Approve DocumentApp / SpreadsheetApp permission if prompted so Keep -> Google Docs can be read!)
  */
 
-var DEFAULT_FOLDER_ID = '17JaIoirbX-_RJ2xhedkXfpn4axAF5H6s'; // Work / Pulls Backup
+var DEFAULT_FOLDER_ID = '17JaIoirbX-_RJ2xhedkXfpn4axAF5H6s';       // Work / Pulls Backup
+var DEFAULT_INBOX_FOLDER_ID = '1g0ZJ4fUlM62zf03KB3Q_c0w7ZLxOL5km'; // Work / Pull Sheets Inbox
 var SECRET_TOKEN = 'CHANGE-ME-TO-A-SECRET-KEY';
 
 function jsonOut(obj) {
   return ContentService
     .createTextOutput(JSON.stringify(obj))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+function extractFileText(file) {
+  var mime = file.getMimeType();
+  if (mime === MimeType.GOOGLE_DOCS) {
+    return DocumentApp.openById(file.getId()).getBody().getText();
+  }
+  if (mime === MimeType.GOOGLE_SHEETS) {
+    var sheet = SpreadsheetApp.openById(file.getId()).getSheets()[0];
+    var rows = sheet.getDataRange().getDisplayValues();
+    return rows
+      .map(function(r) { return r.join('\t').trim(); })
+      .filter(function(line) { return line.length > 0; })
+      .join('\n');
+  }
+  if (
+    mime === 'text/plain' ||
+    mime === 'text/csv' ||
+    mime === 'text/markdown' ||
+    mime === 'application/csv' ||
+    /\.(txt|csv|md)$/i.test(file.getName())
+  ) {
+    return file.getBlob().getDataAsString('UTF-8');
+  }
+  return '';
+}
+
+function getOrCreateImportedSubfolder(parentFolder) {
+  var subIter = parentFolder.getFoldersByName('Imported');
+  if (subIter.hasNext()) {
+    return subIter.next();
+  }
+  return parentFolder.createFolder('Imported');
 }
 
 function doPost(e) {
@@ -31,36 +62,42 @@ function doPost(e) {
     }
 
     var folderId = data.folderId || DEFAULT_FOLDER_ID;
-    var folder = DriveApp.getFolderById(folderId);
+    var inboxFolderId = data.inboxFolderId || DEFAULT_INBOX_FOLDER_ID;
     var action = data.action || '';
 
     if (action === 'ping') {
+      var folder = DriveApp.getFolderById(folderId);
       var count = 0;
       var iter = folder.getFiles();
       while (iter.hasNext()) {
         iter.next();
         count++;
       }
+      var inboxName = '';
+      try {
+        inboxName = DriveApp.getFolderById(inboxFolderId).getName();
+      } catch (ignore) {}
       return jsonOut({
         ok: true,
         folderName: folder.getName(),
+        inboxFolderName: inboxName,
         fileCount: count
       });
     }
 
     if (action === 'upload') {
+      var bFolder = DriveApp.getFolderById(folderId);
       var filename = String(data.filename || 'pullboard-backup.json');
       var mimeType = String(data.mimeType || 'application/json');
       var content = String(data.content || '');
 
-      // Update today's file in-place if it already exists (avoids duplicate clutter)
-      var existing = folder.getFilesByName(filename);
+      var existing = bFolder.getFilesByName(filename);
       var file;
       if (existing.hasNext()) {
         file = existing.next();
         file.setContent(content);
       } else {
-        file = folder.createFile(filename, content, mimeType);
+        file = bFolder.createFile(filename, content, mimeType);
       }
 
       return jsonOut({
@@ -72,8 +109,9 @@ function doPost(e) {
     }
 
     if (action === 'list') {
+      var lFolder = DriveApp.getFolderById(folderId);
       var files = [];
-      var it = folder.getFiles();
+      var it = lFolder.getFiles();
       while (it.hasNext()) {
         var f = it.next();
         files.push({
@@ -103,6 +141,49 @@ function doPost(e) {
         name: target.getName(),
         content: target.getBlob().getDataAsString('UTF-8')
       });
+    }
+
+    // --- Automatic Pull Sheets Inbox ---
+    if (action === 'listInbox') {
+      var inFolder = DriveApp.getFolderById(inboxFolderId);
+      var inboxFiles = [];
+      var itIn = inFolder.getFiles();
+      while (itIn.hasNext()) {
+        var docFile = itIn.next();
+        var text = '';
+        try {
+          text = extractFileText(docFile);
+        } catch (readErr) {
+          text = '';
+        }
+        if (text && text.trim().length > 0) {
+          inboxFiles.push({
+            id: docFile.getId(),
+            name: docFile.getName(),
+            mimeType: docFile.getMimeType(),
+            modifiedAt: docFile.getLastUpdated().toISOString(),
+            url: docFile.getUrl(),
+            text: text
+          });
+        }
+      }
+      return jsonOut({
+        ok: true,
+        folderName: inFolder.getName(),
+        files: inboxFiles
+      });
+    }
+
+    if (action === 'markImported') {
+      var impFileId = String(data.fileId || '');
+      if (!impFileId) {
+        return jsonOut({ ok: false, error: 'Missing fileId.' });
+      }
+      var inParent = DriveApp.getFolderById(inboxFolderId);
+      var importedSub = getOrCreateImportedSubfolder(inParent);
+      var moveTarget = DriveApp.getFileById(impFileId);
+      moveTarget.moveTo(importedSub);
+      return jsonOut({ ok: true, movedTo: importedSub.getName() });
     }
 
     return jsonOut({ ok: false, error: 'Unknown action: ' + action });

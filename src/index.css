@@ -25,6 +25,21 @@
   animation: overdueBorder 2.4s ease-in-out infinite;
 }
 
+@keyframes tickerScroll {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-ticker {
+  display: inline-flex;
+  white-space: nowrap;
+  animation: tickerScroll 28s linear infinite;
+}
+
 /* Subtle dark scrollbars */
 ::-webkit-scrollbar {
   width: 8px;

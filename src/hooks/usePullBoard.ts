@@ -69,9 +69,13 @@ const DEFAULT_SETTINGS: BoardSettings = {
     webAppUrl: '',
     hasSecret: false,
     folderId: '17JaIoirbX-_RJ2xhedkXfpn4axAF5H6s',
+    inboxFolderId: '1g0ZJ4fUlM62zf03KB3Q_c0w7ZLxOL5km',
+    inboxAutoImport: true,
     autoBackupHours: 24,
     lastBackedUpAt: null,
     lastBackupError: null,
+    lastInboxSyncAt: null,
+    lastInboxError: null,
   },
 };
 
@@ -671,6 +675,24 @@ export function usePullBoard() {
     return data;
   }, [authHeaders, handleUnauthorized, fetchPulls, fetchSettings]);
 
+  const syncDriveInbox = useCallback(async () => {
+    const res = await fetch('/api/drive/inbox/sync', {
+      method: 'POST',
+      headers: authHeaders(false),
+    });
+    if (handleUnauthorized(res)) {
+      return { ok: false, filesImported: 0, sheetsCreated: 0, message: 'Shop PIN required' };
+    }
+    const data = (await res.json()) as {
+      ok: boolean;
+      filesImported: number;
+      sheetsCreated: number;
+      message: string;
+    };
+    await Promise.all([fetchPulls(), fetchActivity(), fetchSettings()]);
+    return data;
+  }, [authHeaders, handleUnauthorized, fetchPulls, fetchActivity, fetchSettings]);
+
   return {
     pulls,
     activity,
@@ -709,6 +731,7 @@ export function usePullBoard() {
     clearAllPulls,
     testRentman,
     syncRentman,
+    syncDriveInbox,
     refresh: fetchPulls,
   };
 }

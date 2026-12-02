@@ -166,9 +166,14 @@ const DEFAULT_SETTINGS: StoredSettings = {
     webAppUrl: process.env.GOOGLE_DRIVE_WEBHOOK_URL || '',
     secret: process.env.GOOGLE_DRIVE_WEBHOOK_SECRET || '',
     folderId: process.env.GOOGLE_DRIVE_FOLDER_ID || '17JaIoirbX-_RJ2xhedkXfpn4axAF5H6s',
+    inboxFolderId:
+      process.env.GOOGLE_DRIVE_INBOX_FOLDER_ID || '1g0ZJ4fUlM62zf03KB3Q_c0w7ZLxOL5km',
+    inboxAutoImport: true,
     autoBackupHours: 24,
     lastBackedUpAt: null,
     lastBackupError: null,
+    lastInboxSyncAt: null,
+    lastInboxError: null,
   },
 };
 
