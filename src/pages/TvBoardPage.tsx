@@ -300,25 +300,12 @@ export function TvBoardPage() {
             </div>
           </div>
 
-          {/* Right: Live Clock + Scannable Department QR Code */}
-          <div className="flex items-center gap-4">
-            <div className="text-right">
-              <div className="font-mono text-2xl md:text-3xl xl:text-4xl font-black tracking-tight text-white tabular-nums leading-none">
-                {clockTime}
-              </div>
-              <div className="text-xs xl:text-sm font-semibold text-slate-400 mt-1">{clockDate}</div>
+          {/* Right: Live Clock */}
+          <div className="text-right">
+            <div className="font-mono text-2xl md:text-3xl xl:text-4xl font-black tracking-tight text-white tabular-nums leading-none">
+              {clockTime}
             </div>
-
-            <div className="hidden sm:flex flex-col items-center rounded-xl bg-white p-1.5 shadow-lg">
-              <img
-                src={`/api/qr?dept=${encodeURIComponent(activeDeptId || 'all')}`}
-                alt="Scan to open department pull list on phone"
-                className="h-16 w-16 xl:h-20 xl:w-20 block"
-              />
-              <span className="mt-0.5 text-[9px] font-black tracking-wider text-slate-950 uppercase leading-none">
-                Scan to Pull
-              </span>
-            </div>
+            <div className="text-xs xl:text-sm font-semibold text-slate-400 mt-1">{clockDate}</div>
           </div>
         </div>
 
@@ -483,9 +470,19 @@ export function TvBoardPage() {
         </div>
       </main>
 
-      {/* Footer Status, Pagination & Full-Color Corner Logo Bug */}
+      {/* Footer: Bottom-Left QR Code, Status, Pagination & Bottom-Right Logo Bug */}
       <footer className="relative z-20 border-t border-slate-800/80 bg-slate-950/90 px-6 py-2.5 flex items-center justify-between text-xs text-slate-400">
         <div className="flex items-center gap-4">
+          <div className="hidden sm:flex flex-col items-center rounded-xl bg-white p-1.5 shadow-lg -mt-8">
+            <img
+              src={`/api/qr?dept=${encodeURIComponent(activeDeptId || 'all')}`}
+              alt="Scan to open department pull list on phone"
+              className="h-16 w-16 xl:h-20 xl:w-20 block"
+            />
+            <span className="mt-0.5 text-[9px] font-black tracking-wider text-slate-950 uppercase leading-none">
+              Scan to Pull
+            </span>
+          </div>
           <span className="font-semibold text-slate-300">
             Showing {pagePulls.length} of {visiblePulls.length} active pull
             {visiblePulls.length === 1 ? '' : 's'}

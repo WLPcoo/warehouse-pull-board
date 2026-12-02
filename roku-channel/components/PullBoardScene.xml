@@ -43,7 +43,7 @@
             ellipsizeOnTruncation="true" />
 
         <!-- Center-Right KPI Stage Boxes -->
-        <Group id="kpiGroup" translation="[760, 26]">
+        <Group id="kpiGroup" translation="[880, 26]">
             <!-- Overdue Box -->
             <Group id="overdueBox" translation="[0, 0]" visible="false">
                 <Rectangle width="144" height="84" color="0x4C0519FF" />
@@ -80,8 +80,8 @@
         <!-- Right Header: Clock & Date -->
         <Label
             id="clockTimeLabel"
-            translation="[1360, 28]"
-            width="316"
+            translation="[1546, 28]"
+            width="326"
             height="54"
             text="--:--"
             font="font:LargeBoldSystemFont"
@@ -90,32 +90,13 @@
 
         <Label
             id="clockDateLabel"
-            translation="[1360, 86]"
-            width="316"
+            translation="[1546, 86]"
+            width="326"
             height="30"
             text="Connecting..."
             font="font:SmallestBoldSystemFont"
             color="0x94A3B8FF"
             horizAlign="right" />
-
-        <!-- Scannable Department Phone QR Code -->
-        <Group id="qrGroup" translation="[1694, 10]" visible="false">
-            <Rectangle width="100" height="100" translation="[48, 0]" color="0xFFFFFFFF" />
-            <Poster
-                id="qrPoster"
-                translation="[52, 4]"
-                width="92"
-                height="92"
-                loadDisplayMode="scaleToFit" />
-            <Label
-                translation="[0, 102]"
-                width="196"
-                height="24"
-                text="SCAN TO PULL"
-                font="font:SmallestBoldSystemFont"
-                color="0xE2E8F0FF"
-                horizAlign="center" />
-        </Group>
 
         <!-- 3x2 Pull Cards Grid (1920x1080 safe margins) -->
         <Group id="cardsGrid">
@@ -156,21 +137,41 @@
         <Rectangle translation="[0, 1018]" width="1920" height="62" color="0x090F1EE8" />
         <Rectangle translation="[0, 1018]" width="1920" height="2" color="0x1E293BFF" />
 
-        <Rectangle id="statusDot" translation="[48, 1042]" width="14" height="14" color="0xF59E0BFF" />
+        <!-- Scannable Department Phone QR Code (Bottom-Left for easy phone scanning on high-mounted TVs) -->
+        <Group id="qrGroup" translation="[40, 948]" visible="false">
+            <Rectangle width="104" height="104" translation="[46, 0]" color="0xFFFFFFFF" />
+            <Poster
+                id="qrPoster"
+                translation="[50, 4]"
+                width="96"
+                height="96"
+                loadDisplayMode="scaleToFit" />
+            <Label
+                translation="[0, 105]"
+                width="196"
+                height="22"
+                text="SCAN TO PULL"
+                font="font:SmallestBoldSystemFont"
+                color="0xE2E8F0FF"
+                horizAlign="center" />
+        </Group>
+
+        <Rectangle id="statusDot" translation="[248, 1042]" width="14" height="14" color="0xF59E0BFF" />
         <Label
             id="footerLeftLabel"
-            translation="[74, 1032]"
-            width="640"
+            translation="[272, 1032]"
+            width="456"
             height="34"
             text="Connecting to Pull Board server..."
             font="font:SmallestBoldSystemFont"
             color="0xCBD5E1FF"
-            vertAlign="center" />
+            vertAlign="center"
+            ellipsizeOnTruncation="true" />
 
         <Label
             id="footerCenterLabel"
-            translation="[726, 1032]"
-            width="200"
+            translation="[736, 1032]"
+            width="190"
             height="34"
             text="Page 1 / 1"
             font="font:SmallestBoldSystemFont"

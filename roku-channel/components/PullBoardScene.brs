@@ -254,7 +254,7 @@ sub renderBoard()
         showDept = (d.showDepartmentBadge = true)
         m.cards[0].translation = [48, 156]
         m.cards[0].cardWidth = 1824
-        m.cards[0].cardHeight = 810
+        m.cards[0].cardHeight = 782
         m.cards[0].showDepartment = showDept
         m.cards[0].cardData = focusedPull
         m.cards[0].visible = true
@@ -275,38 +275,38 @@ sub renderBoard()
         pageCount = pulls.Count() - startIdx
         if pageCount > 6 then pageCount = 6
 
-        ' Dynamically size & arrange cards so 1-3 pulls fill the screen cleanly above the bottom-right logo bug
+        ' Dynamically size & arrange cards cleanly above the bottom-left QR code & bottom-right logo bug
         layouts = []
         if pageCount = 1
             layouts = [
-                { x: 48, y: 156, w: 1824, h: 810 }
+                { x: 48, y: 156, w: 1824, h: 782 }
             ]
         else if pageCount = 2
             layouts = [
-                { x: 48, y: 156, w: 900, h: 810 },
-                { x: 972, y: 156, w: 900, h: 810 }
+                { x: 48, y: 156, w: 900, h: 782 },
+                { x: 972, y: 156, w: 900, h: 782 }
             ]
         else if pageCount = 3
             layouts = [
-                { x: 48, y: 156, w: 592, h: 810 },
-                { x: 664, y: 156, w: 592, h: 810 },
-                { x: 1280, y: 156, w: 592, h: 810 }
+                { x: 48, y: 156, w: 592, h: 782 },
+                { x: 664, y: 156, w: 592, h: 782 },
+                { x: 1280, y: 156, w: 592, h: 782 }
             ]
         else if pageCount = 4
             layouts = [
-                { x: 48, y: 156, w: 900, h: 394 },
-                { x: 972, y: 156, w: 900, h: 394 },
-                { x: 48, y: 572, w: 900, h: 394 },
-                { x: 972, y: 572, w: 900, h: 394 }
+                { x: 48, y: 156, w: 900, h: 380 },
+                { x: 972, y: 156, w: 900, h: 380 },
+                { x: 48, y: 558, w: 900, h: 380 },
+                { x: 972, y: 558, w: 900, h: 380 }
             ]
         else
             layouts = [
-                { x: 48, y: 156, w: 592, h: 394 },
-                { x: 664, y: 156, w: 592, h: 394 },
-                { x: 1280, y: 156, w: 592, h: 394 },
-                { x: 48, y: 572, w: 592, h: 394 },
-                { x: 664, y: 572, w: 592, h: 394 },
-                { x: 1280, y: 572, w: 592, h: 394 }
+                { x: 48, y: 156, w: 592, h: 380 },
+                { x: 664, y: 156, w: 592, h: 380 },
+                { x: 1280, y: 156, w: 592, h: 380 },
+                { x: 48, y: 558, w: 592, h: 380 },
+                { x: 664, y: 558, w: 592, h: 380 },
+                { x: 1280, y: 558, w: 592, h: 380 }
             ]
         end if
 
