@@ -48,12 +48,21 @@ function escapeRegex(str: string): string {
 function keywordMatches(haystack: string, keyword: string): boolean {
   const kw = keyword.trim();
   if (!kw) return false;
-  // Short keywords (<= 4 chars like "pa", "rf", "tv", "led", "van", "sub", "adj", "dmx")
-  // require whole-word boundaries so "pa" doesn't match "panel" or "spanset".
-  if (kw.length <= 4) {
-    const re = new RegExp(`(^|[^a-z0-9])${escapeRegex(kw)}($|[^a-z0-9])`, 'i');
+
+  // All-digit model codes (e.g., "4099", "3000"): allow letter-to-digit boundaries ("DPA4099", "4099-DC")
+  if (/^\d+$/.test(kw)) {
+    const re = new RegExp(`(^|[^0-9])${escapeRegex(kw)}($|[^0-9])`, 'i');
     return re.test(haystack);
   }
+
+  // Short alpha-only keywords (<= 3 chars like "pa", "rf", "tv", "mic", "dpa", "xlr", "dmx"):
+  // require non-letter boundaries so "dpa" matches "DPA4099" & "DPA 4099",
+  // while "pa" still won't false-match inside "panel" or "spanset".
+  if (kw.length <= 3 && /^[a-z]+$/i.test(kw)) {
+    const re = new RegExp(`(^|[^a-z])${escapeRegex(kw)}($|[^a-z])`, 'i');
+    return re.test(haystack);
+  }
+
   return haystack.toLowerCase().includes(kw.toLowerCase());
 }
 

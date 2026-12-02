@@ -19,6 +19,10 @@ import type { BoardSettings, DepartmentId } from '../../shared/types';
 interface SettingsModalProps {
   settings: BoardSettings;
   onUpdateSettings: (patch: Record<string, unknown>) => Promise<unknown>;
+  onParseKeep?: (
+    text: string,
+    customKeywords?: Record<DepartmentId, string[]>
+  ) => Promise<{ items: Array<{ department: DepartmentId }> }>;
   onTestRentman: (token?: string) => Promise<{ ok: boolean; message: string }>;
   onSyncRentman: () => Promise<{ ok: boolean; message: string }>;
   onSeedDemo: () => Promise<void>;
@@ -29,6 +33,7 @@ interface SettingsModalProps {
 export function SettingsModal({
   settings,
   onUpdateSettings,
+  onParseKeep,
   onTestRentman,
   onSyncRentman,
   onSeedDemo,
@@ -108,19 +113,22 @@ export function SettingsModal({
   };
 
   const runTestItem = async () => {
-    if (!testItemText.trim()) return;
+    if (!testItemText.trim() || !onParseKeep) return;
     try {
-      const res = await fetch('/api/pulls/parse-keep', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: testItemText.trim() }),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { items?: Array<{ department: DepartmentId }> };
-        setTestItemResult(data.items?.[0]?.department || null);
-      }
+      const parsedKeywords = Object.fromEntries(
+        DEPARTMENTS.map((d) => [
+          d.id,
+          (keywordsText[d.id] || '')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+        ])
+      ) as Record<DepartmentId, string[]>;
+
+      const data = await onParseKeep(testItemText.trim(), parsedKeywords);
+      setTestItemResult(data.items?.[0]?.department || null);
     } catch {
-      // ignore
+      setTestItemResult(null);
     }
   };
 

@@ -372,12 +372,56 @@ app.post('/api/pulls/:id/auto-split', (req, res) => {
     return;
   }
 
-  // Keep the original pull sheet ID for its own department if it still has items;
-  // otherwise reassign the original sheet to the first detected department.
-  const keepDept = buckets.has(original.department) ? original.department : deptEntries[0][0];
+  const allSheets = listPullSheets();
+  const normKey = (s: { jobName: string; jobNumber: string }) =>
+    s.jobNumber.trim().toLowerCase() || s.jobName.trim().toLowerCase();
+  const originalKey = normKey(original);
+
+  const originalStillHasItems = buckets.has(original.department);
+  let reusedOriginal = false;
 
   for (const [dept, items] of deptEntries) {
-    if (dept === keepDept) {
+    if (dept === original.department) {
+      reusedOriginal = true;
+      updatedOriginal = updatePullSheet(original.id, {
+        department: dept,
+        items: items.map((i) => ({
+          id: i.id,
+          name: i.name,
+          quantity: i.quantity,
+          pulled: i.pulled,
+          notes: i.notes,
+        })),
+      });
+      continue;
+    }
+
+    // If another sheet for the same event ALREADY exists in this target department, merge into it!
+    const existingTarget = allSheets.find(
+      (s) => s.id !== original.id && s.department === dept && normKey(s) === originalKey
+    );
+
+    if (existingTarget) {
+      const merged = updatePullSheet(existingTarget.id, {
+        items: [
+          ...existingTarget.items.map((i) => ({
+            id: i.id,
+            name: i.name,
+            quantity: i.quantity,
+            pulled: i.pulled,
+            notes: i.notes,
+          })),
+          ...items.map((i) => ({
+            name: i.name,
+            quantity: i.quantity,
+            pulled: i.pulled,
+            notes: i.notes,
+          })),
+        ],
+      });
+      if (merged) createdPulls.push(merged);
+    } else if (!originalStillHasItems && !reusedOriginal) {
+      reusedOriginal = true;
       updatedOriginal = updatePullSheet(original.id, {
         department: dept,
         items: items.map((i) => ({
@@ -410,6 +454,11 @@ app.post('/api/pulls/:id/auto-split', (req, res) => {
       });
       createdPulls.push(created);
     }
+  }
+
+  // If every item merged into other existing department sheets, remove the now-empty original sheet
+  if (!reusedOriginal) {
+    deletePullSheet(original.id);
   }
 
   broadcastEvent('pulls_updated');
@@ -555,7 +604,11 @@ app.delete('/api/pulls/:id', (req, res) => {
 
 app.post('/api/pulls/parse-keep', (req, res) => {
   const rawText = typeof req.body?.text === 'string' ? req.body.text : '';
-  const parsed = parseKeepText(rawText);
+  const customKeywords =
+    req.body?.customKeywords && typeof req.body.customKeywords === 'object'
+      ? (req.body.customKeywords as Record<DepartmentId, string[]>)
+      : undefined;
+  const parsed = parseKeepText(rawText, customKeywords);
   res.json(parsed);
 });
 

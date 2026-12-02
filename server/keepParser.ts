@@ -18,7 +18,10 @@ export interface ParsedKeepNote {
   items: ParsedKeepItem[];
 }
 
-function parseItemLine(raw: string): ParsedKeepItem | null {
+function parseItemLine(
+  raw: string,
+  customKeywords?: Record<DepartmentId, string[]>
+): ParsedKeepItem | null {
   let line = raw.trim();
   if (!line) return null;
 
@@ -79,12 +82,15 @@ function parseItemLine(raw: string): ParsedKeepItem | null {
     name,
     quantity,
     pulled,
-    department: classifyItemDepartment(name, 'staging-rigging'),
+    department: classifyItemDepartment(name, 'staging-rigging', customKeywords),
     ...(notes ? { notes } : {}),
   };
 }
 
-export function parseKeepText(rawText: string): ParsedKeepNote {
+export function parseKeepText(
+  rawText: string,
+  customKeywords?: Record<DepartmentId, string[]>
+): ParsedKeepNote {
   const lines = rawText
     .replace(/\r\n/g, '\n')
     .split('\n')
@@ -138,7 +144,7 @@ export function parseKeepText(rawText: string): ParsedKeepNote {
       continue;
     }
 
-    const parsed = parseItemLine(line);
+    const parsed = parseItemLine(line, customKeywords);
     if (parsed) {
       items.push(parsed);
     }

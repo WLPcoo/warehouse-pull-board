@@ -458,11 +458,14 @@ export function usePullBoard() {
   );
 
   const parseKeepText = useCallback(
-    async (text: string): Promise<ParsedKeepPreview> => {
+    async (
+      text: string,
+      customKeywords?: Record<DepartmentId, string[]>
+    ): Promise<ParsedKeepPreview> => {
       const res = await fetch('/api/pulls/parse-keep', {
         method: 'POST',
         headers: authHeaders(),
-        body: JSON.stringify({ text }),
+        body: JSON.stringify(customKeywords ? { text, customKeywords } : { text }),
       });
       if (handleUnauthorized(res)) throw new Error('Shop PIN required');
       if (!res.ok) throw new Error('Failed to parse Keep text');

@@ -665,6 +665,7 @@ export function ManagePage() {
         <SettingsModal
           settings={settings}
           onUpdateSettings={updateBoardSettings}
+          onParseKeep={parseKeepText}
           onTestRentman={testRentman}
           onSyncRentman={syncRentman}
           onSeedDemo={seedDemo}
