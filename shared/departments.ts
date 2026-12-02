@@ -42,7 +42,7 @@ export const DEPARTMENTS: DepartmentMeta[] = [
     headerGradient: 'from-amber-500/25 via-amber-950/60 to-slate-950',
     barBg: 'bg-amber-400',
     dotBg: 'bg-amber-400',
-    defaultKeywords: ['light', 'lighting', 'fixture', 'moving', 'wash', 'spot', 'beam', 'dmx', 'ma3', 'haze', 'strobe', 'uplight'],
+    defaultKeywords: ['light', 'lighting', 'fixture', 'moving', 'wash', 'spot', 'beam', 'ma3', 'haze', 'strobe', 'uplight', 'chauvet', 'adj', 'ellipsoidal'],
   },
   {
     id: 'video',
@@ -84,7 +84,7 @@ export const DEPARTMENTS: DepartmentMeta[] = [
     headerGradient: 'from-emerald-500/25 via-emerald-950/60 to-slate-950',
     barBg: 'bg-emerald-400',
     dotBg: 'bg-emerald-400',
-    defaultKeywords: ['power', 'cable', 'distro', 'feeder', 'camlock', 'socapex', 'soca', 'edison', 'dmx', 'xlr', 'cat6', 'fiber', 'quad', 'ramp'],
+    defaultKeywords: ['power', 'cable', 'distro', 'feeder', 'camlock', 'socapex', 'soca', 'edison', 'dmx', '5 pin', '3 pin', 'true1', 'jumper', 'xlr', 'cat6', 'fiber', 'quad', 'ramp'],
   },
   {
     id: 'backline',

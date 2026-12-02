@@ -107,17 +107,32 @@ export function classifyItemDepartment(
   let bestDept: DepartmentId | null = null;
   let bestScore = 0;
 
+  // Built-in protection: DMX cables (e.g. "25' 5 pin DMX", "50' DMX cable") belong to Power / Cable
+  // even if an older saved Lighting rule still lists "dmx" (unless it's a wireless DMX transmitter/console/node).
+  const isDmxCable =
+    /\bdmx\b/i.test(clean) &&
+    !/\b(wireless\s*dmx|crmx|transmitter|receiver|console|controller|node|gateway|splitter|opto)\b/i.test(
+      clean
+    );
+
   for (const dept of DEPARTMENTS) {
     const words = keywords[dept.id] || dept.defaultKeywords;
     let score = 0;
     for (const kw of words) {
+      const kwLower = kw.trim().toLowerCase();
+      if (isDmxCable && dept.id === 'lighting' && kwLower === 'dmx') {
+        continue;
+      }
       if (keywordMatches(clean, kw)) {
         let weight = kw.trim().length + 3;
-        if (dept.id === 'power-cable' && CABLE_PRIORITY_TERMS.has(kw.trim().toLowerCase())) {
+        if (dept.id === 'power-cable' && CABLE_PRIORITY_TERMS.has(kwLower)) {
           weight += 6;
         }
         score += weight;
       }
+    }
+    if (isDmxCable && dept.id === 'power-cable') {
+      score += 12;
     }
     if (score > bestScore) {
       bestScore = score;
