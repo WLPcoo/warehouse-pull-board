@@ -8,6 +8,7 @@ import {
   ClipboardList,
   ClipboardPaste,
   Copy,
+  DatabaseBackup,
   Download,
   ExternalLink,
   Flag,
@@ -27,6 +28,7 @@ import { KeepImportModal } from '../components/KeepImportModal';
 import { SettingsModal } from '../components/SettingsModal';
 import { ActivityLogModal } from '../components/ActivityLogModal';
 import { CrewSignInModal } from '../components/CrewSignInModal';
+import { AuditRecordsModal } from '../components/AuditRecordsModal';
 
 export function HomePage() {
   const {
@@ -44,6 +46,9 @@ export function HomePage() {
     connected,
     createPull,
     resolveComment,
+    archivePull,
+    fetchAllRecords,
+    restoreBackupJson,
     clearActivity,
     parseKeepText,
     updateBoardSettings,
@@ -59,6 +64,7 @@ export function HomePage() {
   const [keepOpen, setKeepOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
+  const [recordsOpen, setRecordsOpen] = useState(false);
   const [qrDept, setQrDept] = useState<DepartmentId | null>(null);
 
   const baseTvOrigin = useMemo(() => {
@@ -183,6 +189,13 @@ export function HomePage() {
               <ClipboardList className="h-4 w-4" />
               Open Floor Manager
             </Link>
+            <button
+              onClick={() => setRecordsOpen(true)}
+              className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-3.5 py-2.5 text-sm font-bold text-emerald-200"
+            >
+              <DatabaseBackup className="h-4 w-4 text-emerald-400" />
+              Records &amp; Backup
+            </button>
             <button
               onClick={() => setActivityOpen(true)}
               className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 px-3.5 py-2.5 text-sm font-bold text-slate-200"
@@ -560,6 +573,16 @@ export function HomePage() {
           activity={activity}
           onClearActivity={clearActivity}
           onClose={() => setActivityOpen(false)}
+        />
+      )}
+
+      {recordsOpen && (
+        <AuditRecordsModal
+          shopPin={shopPin}
+          fetchAllRecords={fetchAllRecords}
+          onArchivePull={archivePull}
+          onRestoreBackup={restoreBackupJson}
+          onClose={() => setRecordsOpen(false)}
         />
       )}
 

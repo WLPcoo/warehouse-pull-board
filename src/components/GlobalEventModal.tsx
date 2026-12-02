@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import {
+  Archive,
   ArrowLeft,
   CalendarClock,
   CheckCircle2,
@@ -85,6 +86,7 @@ interface GlobalEventModalProps {
   pulls: PullSheet[];
   initialEventKey?: string | null;
   onUpdateGlobal: (input: GlobalEventUpdateInput) => Promise<void>;
+  onArchiveGlobal?: (pullIds: string[], archived: boolean) => Promise<void>;
   onDeleteGlobal: (pullIds: string[]) => Promise<void>;
   onClose: () => void;
 }
@@ -93,6 +95,7 @@ export function GlobalEventModal({
   pulls,
   initialEventKey = null,
   onUpdateGlobal,
+  onArchiveGlobal,
   onDeleteGlobal,
   onClose,
 }: GlobalEventModalProps) {
@@ -323,6 +326,35 @@ export function GlobalEventModal({
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" />
                             Mark All Loaded
+                          </button>
+                        )}
+                        {onArchiveGlobal && (
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={async () => {
+                              if (
+                                !window.confirm(
+                                  `Archive "${ev.jobName}" across all ${ev.sheets.length} department(s)? Clears TVs while preserving full pull records.`
+                                )
+                              ) {
+                                return;
+                              }
+                              setSaving(true);
+                              try {
+                                await onArchiveGlobal(
+                                  ev.sheets.map((s) => s.id),
+                                  true
+                                );
+                              } finally {
+                                setSaving(false);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 px-3 py-2 text-xs font-bold text-amber-200"
+                            title="Archive whole show (preserves permanent audit history)"
+                          >
+                            <Archive className="h-3.5 w-3.5" />
+                            Archive Show
                           </button>
                         )}
                         <button

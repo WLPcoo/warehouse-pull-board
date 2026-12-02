@@ -3,11 +3,13 @@ import { Link, useSearchParams } from 'react-router-dom';
 import {
   Activity,
   AlertTriangle,
+  Archive,
   Check,
   CheckCircle2,
   ClipboardPaste,
   Clock,
   Copy,
+  DatabaseBackup,
   Edit3,
   ExternalLink,
   Flag,
@@ -42,6 +44,7 @@ import { KeepImportModal } from '../components/KeepImportModal';
 import { SettingsModal } from '../components/SettingsModal';
 import { CrewSignInModal } from '../components/CrewSignInModal';
 import { ActivityLogModal } from '../components/ActivityLogModal';
+import { AuditRecordsModal } from '../components/AuditRecordsModal';
 import {
   GlobalEventModal,
   getEventGroupKey,
@@ -55,6 +58,7 @@ export function ManagePage() {
     knownCrewNames,
     crewName,
     setCrewName,
+    shopPin,
     authChecked,
     pinEnabled,
     pinAuthorized,
@@ -72,6 +76,10 @@ export function ManagePage() {
     addComment,
     resolveComment,
     deleteComment,
+    archivePull,
+    archiveEventGlobal,
+    fetchAllRecords,
+    restoreBackupJson,
     clearActivity,
     parseKeepText,
     updateBoardSettings,
@@ -116,6 +124,7 @@ export function ManagePage() {
   const [keepOpen, setKeepOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
+  const [recordsOpen, setRecordsOpen] = useState(false);
   const [switchUserOpen, setSwitchUserOpen] = useState(false);
   const [globalEventsOpen, setGlobalEventsOpen] = useState(false);
   const [globalEventKey, setGlobalEventKey] = useState<string | null>(null);
@@ -277,6 +286,14 @@ export function ManagePage() {
                   {groupedEvents.filter((e) => !e.allLoaded).length}
                 </span>
               )}
+            </button>
+            <button
+              onClick={() => setRecordsOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-3 py-2 text-xs sm:text-sm font-bold text-emerald-200"
+              title="Search archived pull records, export CSVs, and download backups"
+            >
+              <DatabaseBackup className="h-4 w-4 text-emerald-400" />
+              <span className="hidden sm:inline">Records</span>
             </button>
             <button
               onClick={() => setActivityOpen(true)}
@@ -611,7 +628,22 @@ export function ManagePage() {
                         </button>
                         <button
                           onClick={() => {
-                            if (window.confirm(`Delete "${pull.jobName}"?`)) {
+                            if (
+                              window.confirm(
+                                `Archive "${pull.jobName}"? It will clear from TVs while keeping full pull records & crew history searchable.`
+                              )
+                            ) {
+                              archivePull(pull.id, true);
+                            }
+                          }}
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-amber-500/15 hover:text-amber-300"
+                          title="Archive sheet (keeps permanent audit record)"
+                        >
+                          <Archive className="h-4 w-4" />
+                        </button>
+                        <button
+                          onClick={() => {
+                            if (window.confirm(`Permanently delete "${pull.jobName}"? (Use Archive to keep records.)`)) {
                               deletePull(pull.id);
                             }
                           }}
@@ -916,11 +948,22 @@ export function ManagePage() {
         />
       )}
 
+      {recordsOpen && (
+        <AuditRecordsModal
+          shopPin={shopPin}
+          fetchAllRecords={fetchAllRecords}
+          onArchivePull={archivePull}
+          onRestoreBackup={restoreBackupJson}
+          onClose={() => setRecordsOpen(false)}
+        />
+      )}
+
       {globalEventsOpen && (
         <GlobalEventModal
           pulls={pulls}
           initialEventKey={globalEventKey}
           onUpdateGlobal={updateEventGlobal}
+          onArchiveGlobal={archiveEventGlobal}
           onDeleteGlobal={deleteEventGlobal}
           onClose={() => {
             setGlobalEventsOpen(false);

@@ -12,6 +12,7 @@ import {
   createPullSheet,
   deletePullComment,
   deletePullSheet,
+  exportFullBackupPayload,
   getEffectiveShopPin,
   getPublicSettings,
   getPullSheet,
@@ -20,12 +21,21 @@ import {
   listPullSheets,
   recordActivity,
   resolvePullComment,
+  restoreFromBackupPayload,
   seedDemoData,
   seedDemoDataIfEmpty,
+  setPullSheetArchived,
   togglePullItem,
   updatePullSheet,
   updateSettings,
 } from './db.ts';
+import {
+  buildActivityCsv,
+  buildPullAuditCsv,
+  getSnapshotFilePath,
+  listSavedSnapshots,
+  writeDailyBackupSnapshot,
+} from './backup.ts';
 import { parseKeepText } from './keepParser.ts';
 import { classifyItemDepartment } from './classifier.ts';
 import { syncFromRentman, testRentmanConnection } from './adapters/rentmanAdapter.ts';
@@ -41,8 +51,22 @@ const PORT = Number(process.env.PORT || (process.env.npm_lifecycle_event === 'de
 app.use(cors());
 app.use(express.json({ limit: '2mb' }));
 
-// Seed demo data on very first launch so TV boards immediately showcase all 6 departments
+// Seed demo data on very first launch so TV boards immediately showcase all departments
 seedDemoDataIfEmpty();
+
+// Automatic daily rotating JSON backups saved to DATA_DIR/backups (14-day retention)
+try {
+  writeDailyBackupSnapshot();
+} catch {
+  // ignore startup backup errors
+}
+setInterval(() => {
+  try {
+    writeDailyBackupSnapshot();
+  } catch {
+    // ignore scheduled backup errors
+  }
+}, 24 * 3600 * 1000);
 
 // --- Server-Sent Events (SSE) for instant live TV sync ---
 const sseClients = new Set<Response>();
@@ -214,12 +238,98 @@ app.delete('/api/activity', (_req, res) => {
 
 app.get('/api/pulls', (req, res) => {
   const deptFilter = typeof req.query.department === 'string' ? req.query.department : null;
-  let pulls = listPullSheets();
+  const includeArchived = req.query.includeArchived === 'true';
+  let pulls = listPullSheets(includeArchived);
   if (deptFilter && deptFilter !== 'all') {
     const allowed = new Set(deptFilter.split(',').map((s) => s.trim()));
     pulls = pulls.filter((p) => allowed.has(p.department));
   }
   res.json({ pulls });
+});
+
+app.post('/api/pulls/:id/archive', (req, res) => {
+  const archived = typeof req.body?.archived === 'boolean' ? req.body.archived : true;
+  const actor = getActorFromReq(req) || 'Manager';
+  const updated = setPullSheetArchived(req.params.id, archived, actor);
+  if (!updated) {
+    res.status(404).json({ error: 'Pull sheet not found' });
+    return;
+  }
+  broadcastEvent('pulls_updated', { id: updated.id });
+  res.json({ pull: updated });
+});
+
+app.post('/api/events-global/archive', (req, res) => {
+  const pullIds = Array.isArray(req.body?.pullIds) ? (req.body.pullIds as string[]) : [];
+  const archived = typeof req.body?.archived === 'boolean' ? req.body.archived : true;
+  const actor = getActorFromReq(req) || 'Manager';
+  let count = 0;
+  for (const id of pullIds) {
+    if (setPullSheetArchived(id, archived, actor)) count += 1;
+  }
+  broadcastEvent('pulls_updated');
+  res.json({ ok: true, archivedCount: count });
+});
+
+// --- Audit Records CSV Exports & Full JSON Backups ---
+app.get('/api/export/audit.csv', (_req, res) => {
+  const csv = buildPullAuditCsv();
+  const stamp = new Date().toISOString().slice(0, 10);
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="pull-audit-${stamp}.csv"`);
+  res.send(csv);
+});
+
+app.get('/api/export/activity.csv', (_req, res) => {
+  const csv = buildActivityCsv();
+  const stamp = new Date().toISOString().slice(0, 10);
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="crew-activity-${stamp}.csv"`);
+  res.send(csv);
+});
+
+app.get('/api/backup/json', (_req, res) => {
+  const payload = exportFullBackupPayload();
+  const safePayload = {
+    version: payload.version,
+    exportedAt: payload.exportedAt,
+    pulls: payload.pulls,
+    activity: payload.activity,
+    routingKeywords: payload.settings.rentman.departmentKeywords,
+  };
+  const stamp = new Date().toISOString().slice(0, 10);
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="pullboard-backup-${stamp}.json"`);
+  res.send(JSON.stringify(safePayload, null, 2));
+});
+
+app.get('/api/backup/snapshots', (_req, res) => {
+  res.json({ snapshots: listSavedSnapshots() });
+});
+
+app.post('/api/backup/snapshot-now', (_req, res) => {
+  const created = writeDailyBackupSnapshot();
+  res.json({ ok: true, ...created, snapshots: listSavedSnapshots() });
+});
+
+app.get('/api/backup/snapshots/:filename', (req, res) => {
+  const filePath = getSnapshotFilePath(req.params.filename);
+  if (!filePath) {
+    res.status(404).json({ error: 'Backup snapshot not found' });
+    return;
+  }
+  res.download(filePath, req.params.filename);
+});
+
+app.post('/api/backup/restore', (req, res) => {
+  const body = req.body as { pulls?: unknown[]; activity?: unknown[] };
+  if (!body || (!Array.isArray(body.pulls) && !Array.isArray(body.activity))) {
+    res.status(400).json({ error: 'Invalid backup JSON file.' });
+    return;
+  }
+  const result = restoreFromBackupPayload(body as any);
+  broadcastEvent('pulls_updated');
+  res.json({ ok: true, ...result });
 });
 
 app.post('/api/pulls', (req, res) => {

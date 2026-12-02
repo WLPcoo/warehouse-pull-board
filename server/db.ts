@@ -115,6 +115,15 @@ db.exec(`
   if (!colNames.has('pulled_at')) {
     db.exec("ALTER TABLE pull_items ADD COLUMN pulled_at TEXT DEFAULT ''");
   }
+
+  const sheetCols = db.prepare('PRAGMA table_info(pull_sheets)').all() as Array<{ name: string }>;
+  const sheetColNames = new Set(sheetCols.map((c) => c.name));
+  if (!sheetColNames.has('archived')) {
+    db.exec('ALTER TABLE pull_sheets ADD COLUMN archived INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!sheetColNames.has('archived_at')) {
+    db.exec('ALTER TABLE pull_sheets ADD COLUMN archived_at TEXT DEFAULT NULL');
+  }
 }
 
 export interface StoredSettings {
@@ -260,6 +269,8 @@ interface PullRow {
   created_at: string;
   updated_at: string;
   loaded_at: string | null;
+  archived?: number;
+  archived_at?: string | null;
 }
 
 interface ItemRow {
@@ -347,14 +358,164 @@ function hydratePulls(rows: PullRow[]): PullSheet[] {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     loadedAt: row.loaded_at,
+    archived: Boolean(row.archived),
+    archivedAt: row.archived_at ?? null,
   }));
 }
 
-export function listPullSheets(): PullSheet[] {
-  const rows = db
-    .prepare('SELECT * FROM pull_sheets ORDER BY load_out_at ASC, created_at ASC')
-    .all() as unknown as PullRow[];
+export function listPullSheets(includeArchived = false): PullSheet[] {
+  const sql = includeArchived
+    ? 'SELECT * FROM pull_sheets ORDER BY archived ASC, load_out_at DESC, created_at DESC'
+    : 'SELECT * FROM pull_sheets WHERE archived = 0 ORDER BY load_out_at ASC, created_at ASC';
+  const rows = db.prepare(sql).all() as unknown as PullRow[];
   return hydratePulls(rows);
+}
+
+export function setPullSheetArchived(
+  id: string,
+  archived: boolean,
+  actor?: string
+): PullSheet | null {
+  const existing = getPullSheet(id);
+  if (!existing) return null;
+  const now = new Date().toISOString();
+  db.prepare(
+    'UPDATE pull_sheets SET archived = ?, archived_at = ?, updated_at = ? WHERE id = ?'
+  ).run(archived ? 1 : 0, archived ? now : null, now, id);
+
+  if (archived) {
+    recordActivity({
+      actor: (actor || 'Manager').trim(),
+      action: 'pull_archived',
+      pullSheetId: existing.id,
+      jobName: existing.jobName,
+      department: existing.department,
+      details: 'Archived to permanent pull records',
+    });
+  }
+  return getPullSheet(id);
+}
+
+export function getDataDir(): string {
+  return DATA_DIR;
+}
+
+export function exportFullBackupPayload() {
+  return {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    pulls: listPullSheets(true),
+    activity: listActivity(2000),
+    settings: getStoredSettings(),
+  };
+}
+
+export function restoreFromBackupPayload(payload: {
+  pulls?: PullSheet[];
+  activity?: ActivityEntry[];
+}): { pullsRestored: number; activityRestored: number } {
+  const pulls = Array.isArray(payload.pulls) ? payload.pulls : [];
+  const activity = Array.isArray(payload.activity) ? payload.activity : [];
+
+  const insertSheet = db.prepare(
+    `INSERT OR REPLACE INTO pull_sheets (
+      id, job_name, job_number, client_name, department, status, priority,
+      load_out_at, dock_bay, assigned_to, notes, source, external_id,
+      created_at, updated_at, loaded_at, archived, archived_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  const delItems = db.prepare('DELETE FROM pull_items WHERE pull_sheet_id = ?');
+  const insertItem = db.prepare(
+    `INSERT OR REPLACE INTO pull_items (
+      id, pull_sheet_id, sort_order, name, quantity, pulled, pulled_by, pulled_at, notes
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  const delComments = db.prepare('DELETE FROM pull_comments WHERE pull_sheet_id = ?');
+  const insertComment = db.prepare(
+    `INSERT OR REPLACE INTO pull_comments (
+      id, pull_sheet_id, author, message, flagged, resolved, resolved_by, resolved_at, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+
+  let pullsRestored = 0;
+  for (const p of pulls) {
+    if (!p?.id || !p?.jobName || !p?.department) continue;
+    insertSheet.run(
+      p.id,
+      p.jobName,
+      p.jobNumber || '',
+      p.clientName || '',
+      p.department,
+      p.status || 'to_pull',
+      p.priority || 'normal',
+      p.loadOutAt || new Date().toISOString(),
+      p.dockBay || '',
+      p.assignedTo || '',
+      p.notes || '',
+      p.source || 'manual',
+      p.externalId || null,
+      p.createdAt || new Date().toISOString(),
+      p.updatedAt || new Date().toISOString(),
+      p.loadedAt ?? null,
+      p.archived ? 1 : 0,
+      p.archivedAt ?? null
+    );
+    delItems.run(p.id);
+    (p.items || []).forEach((item, idx) => {
+      insertItem.run(
+        item.id || crypto.randomUUID(),
+        p.id,
+        idx,
+        item.name,
+        Math.max(1, Math.round(item.quantity || 1)),
+        item.pulled ? 1 : 0,
+        item.pulledBy || '',
+        item.pulledAt || '',
+        item.notes || ''
+      );
+    });
+    delComments.run(p.id);
+    (p.comments || []).forEach((c) => {
+      insertComment.run(
+        c.id || crypto.randomUUID(),
+        p.id,
+        c.author || 'Warehouse Crew',
+        c.message || '',
+        c.flagged ? 1 : 0,
+        c.resolved ? 1 : 0,
+        c.resolvedBy || '',
+        c.resolvedAt || '',
+        c.createdAt || new Date().toISOString()
+      );
+    });
+    pullsRestored += 1;
+  }
+
+  const insertAct = db.prepare(
+    `INSERT OR IGNORE INTO activity_log (
+      id, actor, action, pull_sheet_id, job_name, department,
+      item_name, item_quantity, details, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  let activityRestored = 0;
+  for (const a of activity) {
+    if (!a?.id || !a?.actor || !a?.action) continue;
+    insertAct.run(
+      a.id,
+      a.actor,
+      a.action,
+      a.pullSheetId || '',
+      a.jobName || '',
+      a.department || 'audio',
+      a.itemName || '',
+      a.itemQuantity ?? null,
+      a.details || '',
+      a.createdAt || new Date().toISOString()
+    );
+    activityRestored += 1;
+  }
+
+  return { pullsRestored, activityRestored };
 }
 
 export function getPullSheet(id: string): PullSheet | null {

@@ -478,6 +478,66 @@ export function usePullBoard() {
     [authHeaders, handleUnauthorized]
   );
 
+  const archivePull = useCallback(
+    async (sheetId: string, archived = true) => {
+      const res = await fetch(`/api/pulls/${sheetId}/archive`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ archived }),
+      });
+      if (handleUnauthorized(res)) return;
+      if (res.ok) {
+        await Promise.all([fetchPulls(), fetchActivity()]);
+      }
+    },
+    [authHeaders, handleUnauthorized, fetchPulls, fetchActivity]
+  );
+
+  const archiveEventGlobal = useCallback(
+    async (pullIds: string[], archived = true) => {
+      const res = await fetch('/api/events-global/archive', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ pullIds, archived }),
+      });
+      if (handleUnauthorized(res)) return;
+      if (res.ok) {
+        await Promise.all([fetchPulls(), fetchActivity()]);
+      }
+    },
+    [authHeaders, handleUnauthorized, fetchPulls, fetchActivity]
+  );
+
+  const fetchAllRecords = useCallback(async (): Promise<PullSheet[]> => {
+    const res = await fetch('/api/pulls?includeArchived=true', {
+      headers: authHeaders(false),
+    });
+    if (handleUnauthorized(res)) return [];
+    if (!res.ok) throw new Error('Failed to load pull records');
+    const data = (await res.json()) as { pulls: PullSheet[] };
+    return data.pulls;
+  }, [authHeaders, handleUnauthorized]);
+
+  const restoreBackupJson = useCallback(
+    async (backupPayload: unknown) => {
+      const res = await fetch('/api/backup/restore', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify(backupPayload),
+      });
+      if (handleUnauthorized(res)) throw new Error('Shop PIN required');
+      if (!res.ok) throw new Error('Invalid backup file');
+      const data = (await res.json()) as {
+        ok: boolean;
+        pullsRestored: number;
+        activityRestored: number;
+      };
+      await Promise.all([fetchPulls(), fetchActivity()]);
+      return data;
+    },
+    [authHeaders, handleUnauthorized, fetchPulls, fetchActivity]
+  );
+
   const updateEventGlobal = useCallback(
     async (input: GlobalEventUpdateInput) => {
       const res = await fetch('/api/events-global', {
@@ -629,6 +689,10 @@ export function usePullBoard() {
     addComment,
     resolveComment,
     deleteComment,
+    archivePull,
+    archiveEventGlobal,
+    fetchAllRecords,
+    restoreBackupJson,
     clearActivity,
     parseKeepText,
     updateBoardSettings,

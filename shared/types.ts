@@ -43,6 +43,7 @@ export type ActivityAction =
   | 'pull_updated'
   | 'pull_split'
   | 'pull_deleted'
+  | 'pull_archived'
   | 'comment_added'
   | 'flag_resolved';
 
@@ -78,6 +79,8 @@ export interface PullSheet {
   createdAt: string;
   updatedAt: string;
   loadedAt?: string | null;
+  archived?: boolean;
+  archivedAt?: string | null;
 }
 
 export interface CreatePullSheetInput {

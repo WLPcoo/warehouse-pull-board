@@ -49,6 +49,10 @@ const ACTION_META: Record<
     label: 'DELETED',
     badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
   },
+  pull_archived: {
+    label: 'ARCHIVED',
+    badgeClass: 'bg-amber-500/20 text-amber-200 border-amber-500/40',
+  },
   comment_added: {
     label: 'CREW NOTE',
     badgeClass: 'bg-rose-500/20 text-rose-200 border-rose-500/50',
