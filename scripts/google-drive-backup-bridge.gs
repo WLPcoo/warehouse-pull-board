@@ -30,15 +30,58 @@ function resolveTargetFile(file) {
   return file;
 }
 
+function exportGoogleFileText(fileId, exportMime) {
+  // Primary: Drive REST API v3 export via UrlFetchApp (returns full, untruncated text)
+  try {
+    var url =
+      'https://www.googleapis.com/drive/v3/files/' +
+      encodeURIComponent(fileId) +
+      '/export?mimeType=' +
+      encodeURIComponent(exportMime);
+    var resp = UrlFetchApp.fetch(url, {
+      method: 'get',
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+      muteHttpExceptions: true
+    });
+    if (resp.getResponseCode() === 200) {
+      return resp.getContentText('UTF-8').replace(/^\uFEFF/, '');
+    }
+    throw new Error('Drive export HTTP ' + resp.getResponseCode() + ': ' + resp.getContentText());
+  } catch (fetchErr) {
+    // Fallback: Drive Advanced Service (extracts body if wrapper throws Response Code: 200)
+    try {
+      var exported = Drive.Files.export(fileId, exportMime, { alt: 'media' });
+      var raw =
+        typeof exported === 'string'
+          ? exported
+          : exported && typeof exported.getContentText === 'function'
+            ? exported.getContentText('UTF-8')
+            : exported && typeof exported.getDataAsString === 'function'
+              ? exported.getDataAsString('UTF-8')
+              : exported && typeof exported.getBlob === 'function'
+                ? exported.getBlob().getDataAsString('UTF-8')
+                : String(exported || '');
+      return raw.replace(/^\uFEFF/, '');
+    } catch (advErr) {
+      var msg = String(advErr && advErr.message ? advErr.message : advErr);
+      var match200 = msg.match(/Response Code:\s*200\.\s*Message:\s*([\s\S]*)/i);
+      if (match200 && match200[1]) {
+        return match200[1].replace(/^\uFEFF/, '');
+      }
+      throw fetchErr;
+    }
+  }
+}
+
 function extractFileText(file) {
   var actual = resolveTargetFile(file);
   var mime = actual.getMimeType();
   if (mime === MimeType.GOOGLE_DOCS || mime === 'application/vnd.google-apps.document') {
-    return DocumentApp.openById(actual.getId()).getBody().getText();
+    return exportGoogleFileText(actual.getId(), 'text/plain');
   }
   if (mime === MimeType.GOOGLE_SHEETS || mime === 'application/vnd.google-apps.spreadsheet') {
-    var sheet = SpreadsheetApp.openById(actual.getId()).getSheets()[0];
-    var rows = sheet.getDataRange().getDisplayValues();
+    var csv = exportGoogleFileText(actual.getId(), 'text/csv');
+    var rows = Utilities.parseCsv(csv);
     return rows
       .map(function(r) { return r.join('\t').trim(); })
       .filter(function(line) { return line.length > 0; })
@@ -51,7 +94,7 @@ function extractFileText(file) {
     mime === 'application/csv' ||
     /\.(txt|csv|md)$/i.test(actual.getName())
   ) {
-    return actual.getBlob().getDataAsString('UTF-8');
+    return actual.getBlob().getDataAsString('UTF-8').replace(/^\uFEFF/, '');
   }
   throw new Error('Unsupported file type (' + mime + '). Use Google Docs, Google Sheets, .txt, or .csv.');
 }

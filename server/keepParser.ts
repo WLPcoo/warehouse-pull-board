@@ -89,7 +89,8 @@ function parseItemLine(
 
 export function parseKeepText(
   rawText: string,
-  customKeywords?: Record<DepartmentId, string[]>
+  customKeywords?: Record<DepartmentId, string[]>,
+  options?: { hasExplicitTitle?: boolean; explicitTitle?: string }
 ): ParsedKeepNote {
   const lines = rawText
     .replace(/\r\n/g, '\n')
@@ -102,10 +103,21 @@ export function parseKeepText(
   let suggestedAssignedTo: string | undefined;
   const noteParts: string[] = [];
   const items: ParsedKeepItem[] = [];
+  const normalizedExplicitTitle = (options?.explicitTitle || '').trim().toLowerCase();
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (!line) continue;
+
+    // If Google Keep -> Google Docs duplicated the Doc title on line 1, skip it
+    if (
+      i === 0 &&
+      normalizedExplicitTitle &&
+      line.toLowerCase() === normalizedExplicitTitle
+    ) {
+      suggestedJobName = line;
+      continue;
+    }
 
     // Metadata key:value lines
     const metaMatch = line.match(
@@ -130,10 +142,12 @@ export function parseKeepText(
 
     // If first non-empty line has no checkbox/bullet and no leading quantity,
     // and there are multiple lines following it, treat it as a candidate job name
+    // (skip this heuristic when an explicit file/doc title is already provided)
     const looksLikeChecklist =
       /^(\[x\]|\[X\]|\[\s*\]|☑|✅|✓|✔|☐|⬜|-|\*|•|–|—|\(?\d+\)?\s*(?:x|X|×|-)?\s+)/.test(line);
 
     if (
+      !options?.hasExplicitTitle &&
       i === 0 &&
       !suggestedJobName &&
       !looksLikeChecklist &&

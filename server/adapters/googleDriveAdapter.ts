@@ -276,13 +276,16 @@ export async function syncGoogleDriveInbox(actor = 'Drive Inbox'): Promise<{
     let sheetsCreated = 0;
 
     for (const file of files) {
-      const parsed = parseKeepText(file.text || '');
+      const cleanTitle = file.name.replace(/\.(txt|csv|md|docx?|gdoc)$/i, '').trim();
+      const parsed = parseKeepText(file.text || '', undefined, {
+        hasExplicitTitle: Boolean(cleanTitle),
+        explicitTitle: cleanTitle,
+      });
       if (parsed.items.length === 0) {
         parseSkipped.push(`${file.name}: no equipment/checklist lines detected`);
         continue;
       }
 
-      const cleanTitle = file.name.replace(/\.(txt|csv|md|docx?|gdoc)$/i, '').trim();
       const jobName = (cleanTitle || parsed.suggestedJobName || 'Imported Pull Sheet').trim();
       const defaultLoadOut = new Date(Date.now() + 18 * 3600 * 1000).toISOString();
 
