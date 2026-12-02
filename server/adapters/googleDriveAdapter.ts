@@ -266,15 +266,21 @@ export async function syncGoogleDriveInbox(actor = 'Drive Inbox'): Promise<{
       ok: boolean;
       folderName?: string;
       files?: InboxFileEntry[];
+      skipped?: Array<{ name: string; mimeType: string; reason: string }>;
     }>({ action: 'listInbox' });
 
     const files = res.files || [];
+    const skipped = res.skipped || [];
+    const parseSkipped: string[] = [];
     let filesImported = 0;
     let sheetsCreated = 0;
 
     for (const file of files) {
       const parsed = parseKeepText(file.text || '');
-      if (parsed.items.length === 0) continue;
+      if (parsed.items.length === 0) {
+        parseSkipped.push(`${file.name}: no equipment/checklist lines detected`);
+        continue;
+      }
 
       const cleanTitle = file.name.replace(/\.(txt|csv|md|docx?|gdoc)$/i, '').trim();
       const jobName = (cleanTitle || parsed.suggestedJobName || 'Imported Pull Sheet').trim();
@@ -335,14 +341,21 @@ export async function syncGoogleDriveInbox(actor = 'Drive Inbox'): Promise<{
       },
     });
 
+    const skipReasons = [
+      ...skipped.map((s) => `${s.name}: ${s.reason}`),
+      ...parseSkipped,
+    ];
+
     return {
-      ok: true,
+      ok: skipReasons.length === 0 || filesImported > 0,
       filesImported,
       sheetsCreated,
       message:
         filesImported > 0
-          ? `Imported ${filesImported} file(s) into ${sheetsCreated} department pull sheet(s) and moved them to Imported.`
-          : 'Drive Inbox checked — no new pull sheets waiting.',
+          ? `Imported ${filesImported} file(s) into ${sheetsCreated} department pull sheet(s) and moved them to Imported.${skipReasons.length > 0 ? ` Skipped: ${skipReasons.join('; ')}` : ''}`
+          : skipReasons.length > 0
+            ? `Found file(s) in "${res.folderName || 'Pull Sheets Inbox'}" but could not import: ${skipReasons.join('; ')}`
+            : `Drive Inbox ("${res.folderName || 'Pull Sheets Inbox'}") checked — no new pull sheets waiting.`,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Google Drive Inbox sync failed.';

@@ -20,13 +20,24 @@ function jsonOut(obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-function extractFileText(file) {
-  var mime = file.getMimeType();
-  if (mime === MimeType.GOOGLE_DOCS) {
-    return DocumentApp.openById(file.getId()).getBody().getText();
+function resolveTargetFile(file) {
+  if (file.getMimeType() === 'application/vnd.google-apps.shortcut' && typeof file.getTargetId === 'function') {
+    var targetId = file.getTargetId();
+    if (targetId) {
+      return DriveApp.getFileById(targetId);
+    }
   }
-  if (mime === MimeType.GOOGLE_SHEETS) {
-    var sheet = SpreadsheetApp.openById(file.getId()).getSheets()[0];
+  return file;
+}
+
+function extractFileText(file) {
+  var actual = resolveTargetFile(file);
+  var mime = actual.getMimeType();
+  if (mime === MimeType.GOOGLE_DOCS || mime === 'application/vnd.google-apps.document') {
+    return DocumentApp.openById(actual.getId()).getBody().getText();
+  }
+  if (mime === MimeType.GOOGLE_SHEETS || mime === 'application/vnd.google-apps.spreadsheet') {
+    var sheet = SpreadsheetApp.openById(actual.getId()).getSheets()[0];
     var rows = sheet.getDataRange().getDisplayValues();
     return rows
       .map(function(r) { return r.join('\t').trim(); })
@@ -38,11 +49,32 @@ function extractFileText(file) {
     mime === 'text/csv' ||
     mime === 'text/markdown' ||
     mime === 'application/csv' ||
-    /\.(txt|csv|md)$/i.test(file.getName())
+    /\.(txt|csv|md)$/i.test(actual.getName())
   ) {
-    return file.getBlob().getDataAsString('UTF-8');
+    return actual.getBlob().getDataAsString('UTF-8');
   }
-  return '';
+  throw new Error('Unsupported file type (' + mime + '). Use Google Docs, Google Sheets, .txt, or .csv.');
+}
+
+// Run this function once in script.google.com to authorize Docs/Sheets access & inspect your Inbox
+function testInbox() {
+  var inFolder = DriveApp.getFolderById(DEFAULT_INBOX_FOLDER_ID);
+  Logger.log('Inbox folder: ' + inFolder.getName());
+  var it = inFolder.getFiles();
+  var count = 0;
+  while (it.hasNext()) {
+    count++;
+    var f = it.next();
+    try {
+      var txt = extractFileText(f);
+      Logger.log('READ OK: ' + f.getName() + ' (' + f.getMimeType() + ') -> ' + txt.length + ' chars: ' + txt.slice(0, 120));
+    } catch (err) {
+      Logger.log('READ ERROR: ' + f.getName() + ' (' + f.getMimeType() + ') -> ' + err);
+    }
+  }
+  if (count === 0) {
+    Logger.log('No files found directly inside ' + inFolder.getName());
+  }
 }
 
 function getOrCreateImportedSubfolder(parentFolder) {
@@ -147,30 +179,41 @@ function doPost(e) {
     if (action === 'listInbox') {
       var inFolder = DriveApp.getFolderById(inboxFolderId);
       var inboxFiles = [];
+      var skippedFiles = [];
       var itIn = inFolder.getFiles();
       while (itIn.hasNext()) {
         var docFile = itIn.next();
-        var text = '';
         try {
-          text = extractFileText(docFile);
+          var text = extractFileText(docFile);
+          if (text && text.trim().length > 0) {
+            inboxFiles.push({
+              id: docFile.getId(),
+              name: docFile.getName(),
+              mimeType: docFile.getMimeType(),
+              modifiedAt: docFile.getLastUpdated().toISOString(),
+              url: docFile.getUrl(),
+              text: text
+            });
+          } else {
+            skippedFiles.push({
+              name: docFile.getName(),
+              mimeType: docFile.getMimeType(),
+              reason: 'Document text was empty.'
+            });
+          }
         } catch (readErr) {
-          text = '';
-        }
-        if (text && text.trim().length > 0) {
-          inboxFiles.push({
-            id: docFile.getId(),
+          skippedFiles.push({
             name: docFile.getName(),
             mimeType: docFile.getMimeType(),
-            modifiedAt: docFile.getLastUpdated().toISOString(),
-            url: docFile.getUrl(),
-            text: text
+            reason: String(readErr)
           });
         }
       }
       return jsonOut({
         ok: true,
         folderName: inFolder.getName(),
-        files: inboxFiles
+        files: inboxFiles,
+        skipped: skippedFiles
       });
     }
 
